@@ -1,0 +1,114 @@
+// portals.tc: portal records, and linking them.
+//
+// Portal space: the origin is the bottom centre of the opening. f runs forwards
+// (the way its creator looked), r runs to the right. Going through a portal maps
+// (r, f) to (-r, -f) in the other portal's space, so you leave through the side
+// the other portal's creator stood on.
+
+/** World x of forwards for a direction (0 south, 1 west, 2 north, 3 east). */
+function ipDirX(dir: num): num {
+    line d: num = dir % 4;
+    if (d == 1) {
+        return -1;
+    }
+    if (d == 3) {
+        return 1;
+    }
+    return 0;
+}
+
+/** World z of forwards for a direction. */
+function ipDirZ(dir: num): num {
+    line d: num = dir % 4;
+    if (d == 0) {
+        return 1;
+    }
+    if (d == 2) {
+        return -1;
+    }
+    return 0;
+}
+
+/** Rebuilds the list of linked portals and their runtime data. */
+function ipLoadAll {
+    line live: list = [];
+    line all: dict = saved "ip.portals";
+    for (line k, line v of all) {
+        line name: str = line k as str;
+        line rec: dict = line v as dict;
+        line mate: str = rec["mate"] as str;
+        if (mate != "") {
+            line far: dict = all[mate] as dict;
+            line dir: num = rec["dir"] as num;
+            line farDir: num = far["dir"] as num;
+            global "ip.p %var(name)" = {
+                cx: rec["x"], by: rec["y"], cz: rec["z"],
+                w: rec["w"], h: rec["h"], mate: mate,
+                fx: ipDirX(dir), fz: ipDirZ(dir),
+                rx: ipDirX(dir + 1), rz: ipDirZ(dir + 1),
+                // quarter turns clockwise: for a player going through, and for
+                // the other side's blocks when they are shown here
+                turn: (farDir - dir + 6) % 4,
+                spin: (dir - farDir + 6) % 4
+            };
+            live.append(name);
+        }
+    }
+    global "ip.live" = live;
+    for (line n of live) {
+        line name: str = line n as str;
+        if (!var.exists(global "ip.ready %var(name)")) {
+            // Building one side builds its partner too.
+            line p: dict = global "ip.p %var(name)";
+            line mate: str = p["mate"] as str;
+            global "ip.ready %var(name)" = 0;
+            global "ip.ready %var(mate)" = 0;
+            call ipQueuePortal(name);
+        }
+    }
+    global "ip.stamp" += 1;
+}
+
+/** Forgets a portal's views, so that they are built again if it is relinked. */
+function ipForget(name: str) {
+    var.purgeMatching("ip.ready %var(name)", matchRequirement="Entire name");
+    for (line side of ["+", "-"]) {
+        line key: str = "%var(name)%var(side)";
+        var.purgeMatching("ip.layerVer %var(key)", "ip.ver %var(key)", matchRequirement="Entire name");
+        repeat (line t to global "ip.depth") {
+            var.purgeMatching("ip.cells %var(key) %var(t)", "ip.runU %var(key) %var(t)", "ip.runV %var(key) %var(t)", matchRequirement="Entire name");
+        }
+    }
+}
+
+/** Unlinks a portal and the one it leads to. */
+function ipUnlink(name: str) {
+    line all: dict = saved "ip.portals";
+    line rec: dict = all[name] as dict;
+    line mate: str = rec["mate"] as str;
+    if (mate != "") {
+        line far: dict = all[mate] as dict;
+        far["mate"] = "";
+        all[mate] = far;
+        rec["mate"] = "";
+        all[name] = rec;
+        saved "ip.portals" = all;
+        call ipForget(name);
+        call ipForget(mate);
+    }
+}
+
+/** Links two portals of the same size. */
+function ipLink(a: str, b: str) {
+    call ipUnlink(a);
+    call ipUnlink(b);
+    line all: dict = saved "ip.portals";
+    line ra: dict = all[a] as dict;
+    line rb: dict = all[b] as dict;
+    ra["mate"] = b;
+    rb["mate"] = a;
+    all[a] = ra;
+    all[b] = rb;
+    saved "ip.portals" = all;
+    call ipLoadAll();
+}

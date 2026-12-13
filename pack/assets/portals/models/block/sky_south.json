@@ -1,0 +1,49 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "sky": "portals:block/sky_south",
+    "particle": "#sky"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "shade_direction_override": "up",
+      "light_emission": 15,
+      "faces": {
+        "down": {
+          "texture": "#sky",
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#sky",
+          "cullface": "up"
+        },
+        "north": {
+          "texture": "#sky",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#sky",
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#sky",
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#sky",
+          "cullface": "east"
+        }
+      }
+    }
+  ]
+}

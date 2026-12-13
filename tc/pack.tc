@@ -1,0 +1,33 @@
+// pack.tc: the resource pack that turns the backdrop into sky.
+
+/** Where the pack zip is hosted. Empty: no pack is sent. */
+function ipPackUrl(): str {
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-immersive_portals/pack-dist/portals-pack-589c7f78fc86.zip";
+}
+
+/** Sends the pack to the player. */
+function ipSendPack {
+    line url: str = ipPackUrl();
+    if (url != "") {
+        default.sendResourcePack(url);
+    }
+}
+
+/** The backdrop for a row of the view, where row 1 is the lowest. With "sky", each
+ *  facing of orange glazed terracotta is a height in the sky (tools/build_pack.py). */
+function ipBackdropAt(row: num, rows: num): str {
+    line block: str = global "ip.backdrop";
+    if (block != "sky") {
+        return block;
+    }
+    line v: num = row - 1 - global "ip.down";   // blocks above the bottom of the opening
+    line facing: str = "south";
+    if (v >= 7 || row == rows) {
+        facing = "east";
+    } else if (v == 6) {
+        facing = "north";
+    } else if (v == 5) {
+        facing = "west";
+    }
+    return "orange_glazed_terracotta;facing=%var(facing)";
+}

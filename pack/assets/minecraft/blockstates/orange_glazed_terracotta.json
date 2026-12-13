@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "portals:block/sky_south"
+    },
+    "facing=west": {
+      "model": "portals:block/sky_west"
+    },
+    "facing=north": {
+      "model": "portals:block/sky_north"
+    },
+    "facing=east": {
+      "model": "portals:block/sky_east"
+    }
+  }
+}

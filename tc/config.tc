@@ -1,0 +1,61 @@
+// config.tc: every setting, and the globals shared between files.
+
+declare global "ip.depth": num;      // layers of blocks shown behind a portal
+declare global "ip.side": num;       // blocks shown past the left and right of the opening
+declare global "ip.up": num;         // blocks shown above the opening
+declare global "ip.down": num;       // blocks shown below the opening
+declare global "ip.range": num;      // players further than this see the real world
+declare global "ip.lead": num;       // ticks of player movement to draw ahead of
+declare global "ip.maxLead": num;    // most ticks of ping a teleport makes up for
+declare global "ip.farHop": num;     // hops longer than this redraw while chunks load
+declare global "ip.rows": num;       // snapshot rows read per tick
+declare global "ip.backdrop": str;   // closes off the end of the view: "sky" (needs the pack) or a block
+
+declare saved "ip.portals": dict;    // name -> {x, y, z, dir, w, h, mate}
+declare global "ip.live": list;      // names of linked portals
+declare global "ip.stamp": num;      // bumps whenever any view may have changed
+declare global "ip.jobs": list;      // snapshot layers waiting to be built
+declare global "ip.rowCount": num;   // rows read since the builder last waited
+
+declare global "ip.p %var(name)": dict;         // a linked portal, ready for maths
+declare global "ip.ready %var(name)": num;      // 1 once both views are built
+
+// A face is one side of a portal: key = name + "+" (seen from the front) or "-".
+declare global "ip.cells %var(key) %var(t)": list;  // block per cell; "" = same as the real one
+declare global "ip.runU %var(key) %var(t)": list;   // equal cells from here sideways
+declare global "ip.runV %var(key) %var(t)": list;   // equal cells from here upwards
+declare global "ip.layerVer %var(key)": list;       // version each layer last changed at
+declare global "ip.ver %var(key)": num;             // newest version of the face
+
+declare global "ip.gen %uuid": num;                 // identifies the player's current view loop
+declare global "ip.due %uuid": list;                // ticks at which to redraw everything
+declare global "ip.on %uuid": list;                 // faces currently drawn for the player
+declare global "ip.rects %uuid %var(key)": list;    // drawn [left, right, bottom, top] per layer
+declare global "ip.geo %uuid %var(key)": list;      // where the drawn cells are in the world
+declare global "ip.seen %uuid %var(key)": num;      // face version the player has
+
+/** Loads the settings. Change them here. */
+function ipConfig {
+    global "ip.depth" = 16;
+    global "ip.side" = 8;
+    global "ip.up" = 6;
+    global "ip.down" = 4;
+    global "ip.range" = 32;
+    global "ip.lead" = 2;
+    global "ip.maxLead" = 4;
+    global "ip.farHop" = 48;
+    global "ip.rows" = 8;
+    global "ip.backdrop" = "sky";
+}
+
+gameevent startup {
+    call ipConfig();
+    global "ip.jobs" = [];
+    global "ip.stamp" = 0;
+    global "ip.rowCount" = 0;
+    if (!var.exists(saved "ip.portals")) {
+        saved "ip.portals" = {};
+    }
+    call ipLoadAll();
+    start ipBuilder;
+}

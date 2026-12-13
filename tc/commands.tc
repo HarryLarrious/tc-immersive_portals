@@ -1,0 +1,199 @@
+// commands.tc: @portal, for plot developers and builders.
+
+/** Saves a new unlinked portal. */
+function ipAdd(name: str, x: num, y: num, z: num, dir: num, w: num, h: num) {
+    if (!var.exists(saved "ip.portals")) {
+        saved "ip.portals" = {};
+    }
+    line all: dict = saved "ip.portals";
+    if (all.hasKey(name)) {
+        call ipUnlink(name);
+        all = saved "ip.portals";
+    }
+    all[name] = {x: x, y: y, z: z, dir: dir, w: w, h: h, mate: ""};
+    saved "ip.portals" = all;
+    call ipLoadAll();
+    default.sendMessage(s"<green>Portal <white>%var(name)</white> saved, %var(w) x %var(h).");
+}
+
+/** Counts free blocks from a point in one direction, up to 17. */
+function ipFree(x: num, y: num, z: num, sx: num, sy: num, sz: num): num {
+    line n: num = 0;
+    while (n < 17) {
+        line mat: str = game.getBlockMaterial(loc(x + sx * (n + 1), y + sy * (n + 1), z + sz * (n + 1)));
+        if (item(mat).isSolid()) {
+            break;
+        }
+        n += 1;
+    }
+    return n;
+}
+
+/** Builds a framed portal three blocks in front of the player. */
+function ipNew(name: str, dir: num, w: num, h: num, block: str) {
+    line at: loc = default.location;
+    line rx: num = ipDirX(dir + 1);
+    line rz: num = ipDirZ(dir + 1);
+    line y: num = num.floor(at.y + 0.1);
+    // the leftmost block of the opening
+    line left: num = num.floor(w / 2);
+    line x: num = num.floor(at.x) + 0.5 + ipDirX(dir) * 3 - rx * left;
+    line z: num = num.floor(at.z) + 0.5 + ipDirZ(dir) * 3 - rz * left;
+    game.setRegion(item(block), loc(x - rx, y - 0.5, z - rz), loc(x + rx * w, y + h + 0.5, z + rz * w));
+    game.setRegion(item("air"), loc(x, y + 0.5, z), loc(x + rx * (w - 1), y + h - 0.5, z + rz * (w - 1)));
+    call ipAdd(name, x + rx * (w - 1) / 2, y, z + rz * (w - 1) / 2, dir, w, h);
+}
+
+/** Makes a portal from the frame the player is standing in. */
+function ipCreate(name: str, dir: num) {
+    line at: loc = default.location;
+    line rx: num = ipDirX(dir + 1);
+    line rz: num = ipDirZ(dir + 1);
+    line x: num = num.floor(at.x) + 0.5;
+    line y: num = num.floor(at.y + 0.1) + 0.5;
+    line z: num = num.floor(at.z) + 0.5;
+    line right: num = ipFree(x, y, z, rx, 0, rz);
+    line left: num = ipFree(x, y, z, 0 - rx, 0, 0 - rz);
+    line up: num = ipFree(x, y, z, 0, 1, 0);
+    line down: num = ipFree(x, y, z, 0, -1, 0);
+    if (right > 16 || left > 16 || up > 16 || down > 16) {
+        default.sendMessage(s"<red>Stand inside a closed frame (up to 16 blocks), looking through it.");
+        return;
+    }
+    line mid: num = (right - left) / 2;
+    call ipAdd(name, x + rx * mid, y - 0.5 - down, z + rz * mid, dir, left + right + 1, up + down + 1);
+}
+
+function ipHelp {
+    default.sendMessage(s"<aqua>@portal new \\<name> [width] [height] [block]</aqua> <gray>build one in front of you");
+    default.sendMessage(s"<aqua>@portal create \\<name></aqua> <gray>use the frame you stand in, looking through it");
+    default.sendMessage(s"<aqua>@portal link \\<a> \\<b></aqua> <gray>join two portals of the same size");
+    default.sendMessage(s"<aqua>@portal unlink | flip | remove \\<name></aqua>");
+    default.sendMessage(s"<aqua>@portal list | refresh</aqua> <gray>refresh reads the blocks again");
+}
+
+playerevent command {
+    line words: list = event.command.split(" ");
+    if (words[1] as str != "portal") {
+        return;
+    }
+    if (!default.hasPlotPermission(permission="Developer or builder")) {
+        default.sendMessage(s"<red>Only plot staff can change portals.");
+        return;
+    }
+    line count: num = words.len();
+    if (count < 2) {
+        call ipHelp();
+        return;
+    }
+    line verb: str = words[2] as str;
+    line all: dict = saved "ip.portals";
+    line dir: num = num.floor((default.eyeLocation.yaw + 405) / 90) % 4;
+
+    if (verb == "list") {
+        for (line k, line v of all) {
+            line rec: dict = line v as dict;
+            line name: str = line k as str;
+            line mate: str = rec["mate"] as str;
+            line w: num = rec["w"] as num;
+            line h: num = rec["h"] as num;
+            if (mate == "") {
+                mate = "not linked";
+            }
+            default.sendMessage(s"<aqua>%var(name)</aqua> <gray>%var(w) x %var(h), %var(mate)");
+        }
+        line left: num = global "ip.jobs".len();
+        line cpu: num = game.cpuUsage;
+        default.sendMessage(s"<gray>%var(left) layers left to read, plot CPU %var(cpu)%");
+        return;
+    }
+    if (verb == "refresh") {
+        line done: list = [];
+        for (line n of global "ip.live") {
+            line one: str = line n as str;
+            if (!done.contains(one)) {
+                line p: dict = global "ip.p %var(one)" as dict;
+                done.append(p["mate"] as str);
+                call ipQueuePortal(one);
+            }
+        }
+        default.sendMessage(s"<green>Reading the blocks around every portal again.");
+        return;
+    }
+    if (count < 3) {
+        call ipHelp();
+        return;
+    }
+    line name: str = words[3] as str;
+
+    if (verb == "new" || verb == "create") {
+        // these would clash with how views are stored
+        if (name.contains("|", "%", "+", "-")) {
+            default.sendMessage(s"<red>Use letters, numbers and _ in portal names.");
+            return;
+        }
+        if (verb == "create") {
+            call ipCreate(name, dir);
+            return;
+        }
+        line w: num = 3;
+        line h: num = 3;
+        line block: str = "stone_bricks";
+        if (count >= 5) {
+            w = num.clamp(num.floor(num.parse(words[4] as str)), 1, 16);
+            h = num.clamp(num.floor(num.parse(words[5] as str)), 2, 16);
+        }
+        if (count >= 6) {
+            block = words[6] as str;
+        }
+        call ipNew(name, dir, w, h, block);
+        return;
+    }
+    if (!all.hasKey(name)) {
+        default.sendMessage(s"<red>There is no portal called %var(name).");
+        return;
+    }
+    line rec: dict = all[name] as dict;
+    line mate: str = rec["mate"] as str;
+    if (verb == "link") {
+        line b: str = "";
+        if (count >= 4) {
+            b = words[4] as str;
+        }
+        if (b == name || !all.hasKey(b)) {
+            default.sendMessage(s"<red>Name two different portals: @portal link \\<a> \\<b>");
+            return;
+        }
+        line far: dict = all[b] as dict;
+        if (rec["w"] as num != far["w"] as num || rec["h"] as num != far["h"] as num) {
+            default.sendMessage(s"<red>Both openings must be the same size.");
+            return;
+        }
+        call ipLink(name, b);
+        default.sendMessage(s"<green>Linked. The view appears in about 20 seconds.");
+    } else if (verb == "unlink") {
+        call ipUnlink(name);
+        call ipLoadAll();
+        default.sendMessage(s"<green>Unlinked %var(name).");
+    } else if (verb == "flip") {
+        call ipUnlink(name);
+        all = saved "ip.portals";
+        rec = all[name] as dict;
+        rec["dir"] = ((rec["dir"] as num) + 2) % 4;
+        all[name] = rec;
+        saved "ip.portals" = all;
+        if (mate != "") {
+            call ipLink(name, mate);
+        }
+        default.sendMessage(s"<green>%var(name) now leads out of its other side.");
+    } else if (verb == "remove") {
+        call ipUnlink(name);
+        all = saved "ip.portals";
+        all.remove(name);
+        saved "ip.portals" = all;
+        call ipLoadAll();
+        default.sendMessage(s"<green>Removed %var(name). Its frame is still there.");
+    } else {
+        call ipHelp();
+    }
+}

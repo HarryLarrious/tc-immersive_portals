@@ -1,0 +1,289 @@
+// render.tc: draws a face for one player with client-side blocks.
+//
+// Seen through a rectangular opening, the visible part of every layer is itself a
+// rectangle. So each layer needs four numbers, and when the player moves only the
+// strips between the old and new rectangle are sent. tools/test_portals.py
+// tests this maths.
+
+/** Shows the cells of a layer inside a rectangle. gx, gy, gz: centre of its first cell. */
+function ipDraw(key: str, t: num, l: num, r: num, b: num, u: num, cols: num, gx: num, gy: num, gz: num, rx: num, rz: num) {
+    line cells: list = global "ip.cells %var(key) %var(t)";
+    line wide: num = 0;
+    if (r - l >= u - b) {
+        wide = 1;
+    }
+    line runs: list = [];
+    line outer: num = l;
+    line outerEnd: num = r;
+    line first: num = b;
+    line last: num = u;
+    if (wide == 1) {
+        runs = global "ip.runU %var(key) %var(t)";
+        outer = b;
+        outerEnd = u;
+        first = l;
+        last = r;
+    } else {
+        runs = global "ip.runV %var(key) %var(t)";
+    }
+    while (outer <= outerEnd) {
+        line pos: num = first;
+        while (pos <= last) {
+            line i: num = pos;
+            line j: num = outer;
+            if (wide == 0) {
+                i = outer;
+                j = pos;
+            }
+            line at: num = j * cols + i + 1;
+            line run: num = num.min(runs[at] as num, last - pos + 1);
+            line cell: str = cells[at] as str;
+            if (cell != "") {
+                line from: loc = loc(gx + rx * i, gy + j, gz + rz * i);
+                line end: loc = from;
+                if (wide == 1) {
+                    end = loc(gx + rx * (i + run - 1), gy + j, gz + rz * (i + run - 1));
+                } else {
+                    end = loc(gx + rx * i, gy + j + run - 1, gz + rz * i);
+                }
+                if (cell.contains(";")) {
+                    line parts: list = cell.split(";");
+                    line tags: list[str] = (parts[2] as str).split(",") as list[str];
+                    default.displayBlock(item(parts[1] as str), from, end, tags);
+                } else {
+                    default.displayBlock(item(cell), from, end);
+                }
+            }
+            pos += run;
+        }
+        outer += 1;
+    }
+}
+
+/** Shows the real blocks again inside a rectangle of a layer. */
+function ipErase(l: num, r: num, b: num, u: num, gx: num, gy: num, gz: num, rx: num, rz: num) {
+    // Clear Display Block takes at most 500 blocks at a time.
+    line step: num = num.max(num.floor(500 / (r - l + 1)), 1);
+    line y: num = b;
+    while (y <= u) {
+        line top: num = num.min(y + step - 1, u);
+        default.clearDisplayBlock(loc(gx + rx * l, gy + y, gz + rz * l), loc(gx + rx * r, gy + top, gz + rz * r));
+        y = top + 1;
+    }
+}
+
+/** Takes a layer from its old rectangle (ol..ou) to its new one (l..u). An empty one has r < l.
+ *  whole: 0 sends only what differs, 1 sends it all again, 2 also resets it first. */
+function ipUpdateLayer(key: str, t: num, ol: num, or: num, ob: num, ou: num, l: num, r: num, b: num, u: num, whole: num) {
+    line geo: list = global "ip.geo %uuid %var(key)";
+    line rx: num = geo[4] as num;
+    line rz: num = geo[5] as num;
+    line gx: num = (geo[1] as num) + (geo[6] as num) * t;
+    line gy: num = geo[2] as num;
+    line gz: num = (geo[3] as num) + (geo[7] as num) * t;
+    line cols: num = geo[8] as num;
+    // what both rectangles share
+    line il: num = num.max(ol, l);
+    line ir: num = num.min(or, r);
+    line ib: num = num.max(ob, b);
+    line iu: num = num.min(ou, u);
+    if (il > ir || ib > iu) {
+        if (ol <= or) {
+            call ipErase(ol, or, ob, ou, gx, gy, gz, rx, rz);
+        }
+        if (l <= r) {
+            call ipDraw(key, t, l, r, b, u, cols, gx, gy, gz, rx, rz);
+        }
+        return;
+    }
+    if (ol < il) {
+        call ipErase(ol, il - 1, ob, ou, gx, gy, gz, rx, rz);
+    }
+    if (or > ir) {
+        call ipErase(ir + 1, or, ob, ou, gx, gy, gz, rx, rz);
+    }
+    if (ob < ib) {
+        call ipErase(il, ir, ob, ib - 1, gx, gy, gz, rx, rz);
+    }
+    if (ou > iu) {
+        call ipErase(il, ir, iu + 1, ou, gx, gy, gz, rx, rz);
+    }
+    if (whole == 2) {
+        // Cells that now match the real block are skipped by ipDraw, so reset them first.
+        call ipErase(il, ir, ib, iu, gx, gy, gz, rx, rz);
+    }
+    if (whole > 0) {
+        call ipDraw(key, t, l, r, b, u, cols, gx, gy, gz, rx, rz);
+        return;
+    }
+    if (l < il) {
+        call ipDraw(key, t, l, il - 1, b, u, cols, gx, gy, gz, rx, rz);
+    }
+    if (r > ir) {
+        call ipDraw(key, t, ir + 1, r, b, u, cols, gx, gy, gz, rx, rz);
+    }
+    if (b < ib) {
+        call ipDraw(key, t, il, ir, b, ib - 1, cols, gx, gy, gz, rx, rz);
+    }
+    if (u > iu) {
+        call ipDraw(key, t, il, ir, iu + 1, u, cols, gx, gy, gz, rx, rz);
+    }
+}
+
+/** Stops drawing a face, and shows the real blocks again. */
+function ipHide(key: str) {
+    line shown: list = global "ip.on %uuid";
+    line at: num = shown.find(key);
+    if (at == 0) {
+        return;
+    }
+    line rects: list = global "ip.rects %uuid %var(key)";
+    repeat (line t to rects.len() / 4) {
+        line o: num = t * 4;
+        line l: num = rects[o - 3] as num;
+        line r: num = rects[o - 2] as num;
+        if (l <= r) {
+            call ipUpdateLayer(key, t, l, r, rects[o - 1] as num, rects[o] as num, 0, -1, 0, -1, 0);
+        }
+    }
+    global "ip.on %uuid".remove(at);
+    var.purgeMatching("ip.rects %uuid %var(key)", "ip.geo %uuid %var(key)", "ip.seen %uuid %var(key)", matchRequirement="Entire name");
+}
+
+/** Brings one portal up to date for an eye at x, y, z that moved by dx, dy, dz this tick. */
+function ipView(name: str, x: num, y: num, z: num, dx: num, dy: num, dz: num, force: num) {
+    line p: dict = global "ip.p %var(name)";
+    line fx: num = p["fx"] as num;
+    line fz: num = p["fz"] as num;
+    line rx: num = p["rx"] as num;
+    line rz: num = p["rz"] as num;
+    line w: num = p["w"] as num;
+    line h: num = p["h"] as num;
+    line ox: num = x - (p["cx"] as num);
+    line oz: num = z - (p["cz"] as num);
+    line f: num = ox * fx + oz * fz;
+    line sign: num = 1;
+    line key: str = "%var(name)+";
+    line other: str = "%var(name)-";
+    if (f >= 0) {
+        sign = -1;
+        key = "%var(name)-";
+        other = "%var(name)+";
+    }
+    call ipHide(other);
+
+    // Eye and opening in cell coordinates: cell i covers i to i + 1.
+    line a0: num = global "ip.side";
+    line a1: num = a0 + w;
+    line b0: num = global "ip.down";
+    line b1: num = b0 + h;
+    line er: num = ox * rx + oz * rz + w / 2 + a0;
+    line ev: num = y - (p["by"] as num) + b0;
+    line dist: num = num.abs(f) - 0.5;   // to the near side of the frame
+    line inside: num = 0;
+    if (er > a0 && er < a1 && ev > b0 && ev < b1) {
+        inside = 1;
+    }
+    if (global "ip.ready %var(name)" == 0 || (dist <= 0 && inside == 0)) {
+        call ipHide(key);
+        return;
+    }
+
+    // Draw for where the player is about to be, so a fast move does not show gaps.
+    line lead: num = global "ip.lead";
+    line close: num = (dx * fx + dz * fz) * sign * lead;   // towards the portal
+    line pr: num = (dx * rx + dz * rz) * lead;
+    line pv: num = dy * lead;
+    // An edge the eye is level with hides things with its far side, 1 block deeper,
+    // and shows more from closer. An edge the eye is beyond shows more from further.
+    line deep: num = num.max(dist + 1 - num.max(close, 0), 0.3);
+    line near: num = num.max(dist - num.min(close, 0), 0.05);
+
+    // How far each edge of the view moves per layer. Moving right uncovers the
+    // left, and so on. The view is only ever widened, so it stays right for where
+    // the player is now.
+    line ql: num = 0;
+    line qr: num = 0;
+    line qb: num = 0;
+    line qu: num = 0;
+    if (er > a0) {
+        ql = (a0 - er - num.max(pr, 0)) / deep;
+    } else {
+        ql = (a0 - er - num.max(pr, 0)) / near;
+    }
+    if (er < a1) {
+        qr = (a1 - er - num.min(pr, 0)) / deep;
+    } else {
+        qr = (a1 - er - num.min(pr, 0)) / near;
+    }
+    if (ev > b0) {
+        qb = (b0 - ev - num.max(pv, 0)) / deep;
+    } else {
+        qb = (b0 - ev - num.max(pv, 0)) / near;
+    }
+    if (ev < b1) {
+        qu = (b1 - ev - num.min(pv, 0)) / deep;
+    } else {
+        qu = (b1 - ev - num.min(pv, 0)) / near;
+    }
+
+    line cols: num = w + a0 * 2;
+    line rows: num = h + b0 + global "ip.up";
+    line depth: num = global "ip.depth";
+    line ver: num = global "ip.ver %var(key)";
+    line shown: list = global "ip.on %uuid";
+    if (!shown.contains(key)) {
+        line blank: list = [];
+        repeat (depth) {
+            blank.append(0, -1, 0, -1);
+        }
+        global "ip.rects %uuid %var(key)" = blank;
+        line r0: num = 0.5 - a0 - w / 2;
+        global "ip.geo %uuid %var(key)" = [
+            (p["cx"] as num) + rx * r0, (p["by"] as num) - b0 + 0.5, (p["cz"] as num) + rz * r0,
+            rx, rz, fx * sign, fz * sign, cols
+        ];
+        global "ip.seen %uuid %var(key)" = ver;
+        global "ip.on %uuid".append(key);
+    }
+    line rects: list = global "ip.rects %uuid %var(key)";
+    line seen: num = global "ip.seen %uuid %var(key)";
+    line vers: list = global "ip.layerVer %var(key)";
+    line changed: num = 0;
+
+    repeat (line t to depth) {
+        line l: num = num.max(num.floor(a0 + ql * t), 0);
+        line r: num = num.min(num.ceil(a1 + qr * t), cols) - 1;
+        line b: num = num.max(num.floor(b0 + qb * t), 0);
+        line u: num = num.min(num.ceil(b1 + qu * t), rows) - 1;
+        if (l > r || b > u) {
+            l = 0;
+            r = -1;
+            b = 0;
+            u = -1;
+        }
+        line o: num = t * 4;
+        line ol: num = rects[o - 3] as num;
+        line or: num = rects[o - 2] as num;
+        line ob: num = rects[o - 1] as num;
+        line ou: num = rects[o] as num;
+        line whole: num = force;
+        if (ver != seen) {
+            if (vers[t] as num > seen) {
+                whole = 2;
+            }
+        }
+        if (whole > 0 || l != ol || r != or || b != ob || u != ou) {
+            call ipUpdateLayer(key, t, ol, or, ob, ou, l, r, b, u, whole);
+            rects[o - 3] = l;
+            rects[o - 2] = r;
+            rects[o - 1] = b;
+            rects[o] = u;
+            changed = 1;
+        }
+    }
+    if (changed == 1) {
+        global "ip.rects %uuid %var(key)" = rects;
+    }
+    global "ip.seen %uuid %var(key)" = ver;
+}

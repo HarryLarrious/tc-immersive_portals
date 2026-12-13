@@ -5,7 +5,7 @@ declare global "ip.side": num;       // blocks shown past the left and right of 
 declare global "ip.up": num;         // blocks shown above the opening
 declare global "ip.down": num;       // blocks shown below the opening
 declare global "ip.range": num;      // players further than this see the real world
-declare global "ip.lead": num;       // ticks of player movement to draw ahead of
+declare global "ip.lead": num;       // ticks to draw ahead of the player, on top of their ping
 declare global "ip.maxLead": num;    // most ticks of ping a teleport makes up for
 declare global "ip.farHop": num;     // hops longer than this redraw while chunks load
 declare global "ip.rows": num;       // snapshot rows read per tick

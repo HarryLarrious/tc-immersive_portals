@@ -143,6 +143,7 @@ def scenario(yaw_b, size, ping=0):
     recs = sim.vars[("saved", "ip.portals")]
     a, b = Portal(recs["a"]), Portal(recs["b"])
     tot = [0, 0, 0]
+    lag = [0, 0, 0]
 
     def check(p, q, n=250):
         for i, v in enumerate(look(sim, pl, p, q, n)):
@@ -220,6 +221,24 @@ def scenario(yaw_b, size, ping=0):
     sim.step(40)
     check(a, b)
 
+    # with lag, the client looks from where it is now at blocks made for `late` ticks ago
+    late = round(ping / 50) + 1
+    for dirx, dirz in [(0, .216), (.15, .15), (-.15, .15), (.216, 0), (0, -.216)]:
+        pl.x, pl.y, pl.z = a.c[0] - dirx * 8, 50, a.c[2] - 2.2 - dirz * 8
+        sim.step(40)
+        for _ in range(14):
+            pl.x += dirx
+            pl.z += dirz
+            if a.local((pl.x, 0, pl.z))[2] + dirz * late > -.1:
+                break
+            sim.step()
+            pl.x += dirx * late
+            pl.z += dirz * late
+            for i, v in enumerate(look(sim, pl, a, b, 60)):
+                lag[i] += v
+            pl.x -= dirx * late
+            pl.z -= dirz * late
+
     # a block changes on the far side
     pl.x, pl.z = .5, -3.5
     sim.step(10)
@@ -240,7 +259,7 @@ def scenario(yaw_b, size, ping=0):
     sim.fire("Command", pl)
     sim.step(20)
     assert not pl.fake, "blocks left behind after unlink"
-    print(f"b facing {yaw_b:4} size {size} ping {ping:3}: {tot[0]} rays through, {tot[1]} past, {tot[2]} wrong | "
+    print(f"b facing {yaw_b:4} size {size} ping {ping:3}: {tot[0]} rays through, {tot[1]} past, {tot[2]} wrong | walking with lag: {lag[2]} of {sum(lag[:2])} wrong | "
           f"build {ticks} ticks, peak {peak} ops | moving {ops / steps:.0f} ops {sent / steps:.1f} sends/tick, worst {worst} | idle {idle:.0f} ops")
     return tot[2]
 

@@ -460,6 +460,8 @@ class Sim:
     def action(s, f, op, n):
         v = [x(f) for x in n.args]
         p = f.player
+        if op == "ResourcePack":
+            return
         if op == "SendMessage":
             s.msgs.append(v[0])
             return

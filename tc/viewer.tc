@@ -151,6 +151,8 @@ process ipViewer {
             sinceNear = 0;
         }
         stamp = global "ip.stamp";
+        // What is sent now is seen a round trip after the position it was made for.
+        line lead: num = global "ip.lead" + num.min(default.ping / 50, 6);
 
         line hop: str = "";
         if (moving == 1) {
@@ -206,7 +208,7 @@ process ipViewer {
             }
             line jump: num = num.abs(nx - x) + num.abs(rise) + num.abs(nz - z);
             // Draw the way back before the teleport, so it is there on arrival.
-            call ipView(name, nx, ny, nz, dx, dy, dz, 0);
+            call ipView(name, nx, ny, nz, dx, dy, dz, lead, 0);
             if (turn == 0) {
                 default.teleport(loc(nx, feet, nz), keepRot="True", keepVel="True");
             } else {
@@ -229,7 +231,7 @@ process ipViewer {
         }
 
         for (line n of near) {
-            call ipView(line n as str, x, y, z, dx, dy, dz, force);
+            call ipView(line n as str, x, y, z, dx, dy, dz, lead, force);
         }
     }
 }

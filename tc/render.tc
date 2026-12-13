@@ -150,8 +150,9 @@ function ipHide(key: str) {
     var.purgeMatching("ip.rects %uuid %var(key)", "ip.geo %uuid %var(key)", "ip.seen %uuid %var(key)", matchRequirement="Entire name");
 }
 
-/** Brings one portal up to date for an eye at x, y, z that moved by dx, dy, dz this tick. */
-function ipView(name: str, x: num, y: num, z: num, dx: num, dy: num, dz: num, force: num) {
+/** Brings one portal up to date for an eye at x, y, z that moved by dx, dy, dz this tick,
+ *  drawn `lead` ticks ahead. */
+function ipView(name: str, x: num, y: num, z: num, dx: num, dy: num, dz: num, lead: num, force: num) {
     line p: dict = global "ip.p %var(name)";
     line fx: num = p["fx"] as num;
     line fz: num = p["fz"] as num;
@@ -190,7 +191,6 @@ function ipView(name: str, x: num, y: num, z: num, dx: num, dy: num, dz: num, fo
     }
 
     // Draw for where the player is about to be, so a fast move does not show gaps.
-    line lead: num = global "ip.lead";
     line close: num = (dx * fx + dz * fz) * sign * lead;   // towards the portal
     line pr: num = (dx * rx + dz * rz) * lead;
     line pv: num = dy * lead;

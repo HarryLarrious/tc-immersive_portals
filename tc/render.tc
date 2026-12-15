@@ -227,6 +227,17 @@ function ipView(name: str, x: num, y: num, z: num, dx: num, dy: num, dz: num, le
         qu = (b1 - ev - num.min(pv, 0)) / near;
     }
 
+    // About to be in the opening, where the view widens faster than any lag allows,
+    // and the client goes past the middle before the teleport arrives: show it all.
+    // The frame hides the extra blocks from this close.
+    line ahead: num = er + pr;
+    if (dist - num.max(close, 0) < 0.6 && ahead > a0 && ahead < a1) {
+        ql = -99;
+        qr = 99;
+        qb = -99;
+        qu = 99;
+    }
+
     line cols: num = w + a0 * 2;
     line rows: num = h + b0 + global "ip.up";
     line depth: num = global "ip.depth";

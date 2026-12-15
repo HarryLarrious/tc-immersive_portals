@@ -41,7 +41,7 @@ function ipConfig {
     global "ip.up" = 6;
     global "ip.down" = 4;
     global "ip.range" = 32;
-    global "ip.lead" = 2;
+    global "ip.lead" = 3;
     global "ip.maxLead" = 4;
     global "ip.farHop" = 48;
     global "ip.rows" = 8;

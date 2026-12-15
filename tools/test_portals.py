@@ -68,12 +68,12 @@ def ray(o, d, far):
         c[i] += step[i]
 
 
-def look(sim, pl, a, b, rays=250):
+def look(sim, pl, a, b, rays=250, fov=None):
     """Returns (through, outside, wrong) ray counts for the player's view of portal a."""
     sideN, upN, downN, depth = 8, 6, 4, 16
     o = (pl.x, pl.y + 1.62, pl.z)
     el = a.local(o)
-    sgn = 1 if el[2] < 0 else -1
+    sgn = 1 if el[2] < 0 or fov else -1   # lag checks always come from the front
     k = (a.dir - b.dir + 2) % 4
     through = outside = wrong = 0
     for _ in range(rays):
@@ -83,7 +83,11 @@ def look(sim, pl, a, b, rays=250):
         d = [tgt[i] - o[i] for i in range(3)]
         n = math.hypot(*d) or 1
         d = [v / n + 1e-7 for v in d]
-        entered = False
+        if fov and abs(d[0] * a.f[0] + d[2] * a.f[1]) < math.cos(math.radians(fov)):
+            continue   # further to the side than a player facing the portal can see
+        if fov and d[0] * a.f[0] + d[2] * a.f[1] < 0:
+            continue
+        entered = el[2] > -.5 and abs(el[0]) < a.w / 2
         for c, t in ray(o, d, 40):
             mid = (c[0] + .5, c[1] + .5, c[2] + .5)
             r, v, f = a.local(mid)
@@ -221,23 +225,27 @@ def scenario(yaw_b, size, ping=0):
     sim.step(40)
     check(a, b)
 
-    # with lag, the client looks from where it is now at blocks made for `late` ticks ago
-    late = round(ping / 50) + 1
-    for dirx, dirz in [(0, .216), (.15, .15), (-.15, .15), (.216, 0), (0, -.216)]:
-        pl.x, pl.y, pl.z = a.c[0] - dirx * 8, 50, a.c[2] - 2.2 - dirz * 8
+    # With lag, the client looks from where it is now at blocks made for `late` ticks
+    # ago, and is already past the middle before the teleport reaches it.
+    late = round(ping / 50) + 2
+    for dirx, dirz in [(0, .216), (.15, .15), (-.15, .15), (.05, .28), (.216, 0), (0, -.216)]:
+        pl.x, pl.y, pl.z = a.c[0] - dirx * 12, 50, a.c[2] - .1 - dirz * 12
+        if dirz <= 0:
+            pl.z = a.c[2] - 2.2 - dirz * 8
         sim.step(40)
+        h = pl.hops
         for _ in range(14):
             pl.x += dirx
             pl.z += dirz
-            if a.local((pl.x, 0, pl.z))[2] + dirz * late > -.1:
-                break
             sim.step()
+            if pl.hops > h:
+                break
+            back = (pl.x, pl.z)
             pl.x += dirx * late
             pl.z += dirz * late
-            for i, v in enumerate(look(sim, pl, a, b, 60)):
+            for i, v in enumerate(look(sim, pl, a, b, 60, fov=72)):
                 lag[i] += v
-            pl.x -= dirx * late
-            pl.z -= dirz * late
+            pl.x, pl.z = back
 
     # a block changes on the far side
     pl.x, pl.z = .5, -3.5

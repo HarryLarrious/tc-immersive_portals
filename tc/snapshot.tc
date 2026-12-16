@@ -26,7 +26,7 @@ function ipQueue(job: str, urgent: num) {
 
 /** Queues every layer of a portal and its partner, nearest first. Call it for one of the two. */
 function ipQueuePortal(name: str) {
-    repeat (line t to global "ip.depth") {
+    for (line t of range(0, global "ip.depth")) {
         call ipQueue("c|%var(name)|+|%var(t)", 0);
         call ipQueue("c|%var(name)|-|%var(t)", 0);
     }
@@ -45,15 +45,17 @@ function ipBlockChanged(at: loc) {
         line oz: num = z - (p["cz"] as num);
         line f: num = ox * (p["fx"] as num) + oz * (p["fz"] as num);
         line t: num = num.abs(f);
-        if (t >= 1 && t <= global "ip.depth") {
+        if (t <= global "ip.depth") {
             line r: num = num.abs(ox * (p["rx"] as num) + oz * (p["rz"] as num));
             line v: num = y - (p["by"] as num);
             if (r < (p["w"] as num) / 2 + global "ip.side" && v >= 0 - global "ip.down" && v < (p["h"] as num) + global "ip.up") {
-                line side: str = "+";
-                if (f < 0) {
-                    side = "-";
+                // Layer 0, the portal's own plane, is part of both of its views.
+                if (f >= 0) {
+                    call ipQueue("c|%var(name)|+|%var(t)", 1);
                 }
-                call ipQueue("c|%var(name)|%var(side)|%var(t)", 1);
+                if (f <= 0) {
+                    call ipQueue("c|%var(name)|-|%var(t)", 1);
+                }
             }
         }
     }
@@ -142,7 +144,7 @@ function ipComposeLayer(key: str, t: num, there: list, cols: num, spin: num) {
     // The faces of a layer depend on the layers on either side of it.
     repeat (line d to 3) {
         line u: num = t + d - 2;
-        if (u >= 1 && u <= global "ip.depth") {
+        if (u >= 0 && u <= global "ip.depth") {
             call ipQueue("x|%var(key)|%var(u)", 0);
         }
     }

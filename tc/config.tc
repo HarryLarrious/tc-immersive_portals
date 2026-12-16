@@ -1,6 +1,7 @@
 // config.tc: every setting, and the globals shared between files.
 
-declare global "ip.depth": num;      // layers of blocks shown behind a portal (at most 30)
+declare global "ip.depth": num;      // layers of blocks shown behind a portal (at most 30);
+                                     // layer 0 is the portal's own plane, with its frame
 declare global "ip.side": num;       // blocks shown past the left and right of the opening
 declare global "ip.up": num;         // blocks shown above the opening
 declare global "ip.down": num;       // blocks shown below the opening
@@ -21,10 +22,10 @@ declare global "ip.gen %uuid": num;                 // identifies the player's w
 /** Loads the settings. Change them here. Each view's offsets must fit in -32..31
  *  blocks from the opening: depth <= 30, width + side <= 31, height + up <= 31. */
 function ipConfig {
-    global "ip.depth" = 24;
-    global "ip.side" = 12;
-    global "ip.up" = 10;
-    global "ip.down" = 6;
+    global "ip.depth" = 25;
+    global "ip.side" = 13;
+    global "ip.up" = 11;
+    global "ip.down" = 7;
     global "ip.maxLead" = 4;
 }
 

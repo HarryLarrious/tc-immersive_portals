@@ -42,8 +42,9 @@ blocks, call `ipBlockChanged(location)` for each one, or use `@portal refresh`.
   compared to the opening.
 - Keep linked portals within view distance of each other if you can. Further
   apart, the client still has to load chunks after the teleport.
-- The view of a portal covers 24 blocks behind it, 12 to each side, 10 above and
-  6 below. Keep other portals out of that space.
+- The view of a portal covers the portal's own plane (so its partner's frame shows
+  in the view) and 25 blocks behind it, 13 to each side, 11 above and 7 below.
+  Keep other portals out of that space.
 
 ## How it works
 

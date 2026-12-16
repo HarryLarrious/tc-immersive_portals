@@ -78,9 +78,9 @@ function ipGlyph(glyph: str, dx: num, dy: num, dz: num, shape: num, tint: num, f
     return "<br><c:#%var(colour)>%var(glyph)</c>";
 }
 
-/** The cell at (i, j) of layer t of a view: "air" past the opening, "" outside the box. */
+/** The cell at (i, j) of layer t of a view: "air" in front of the portal, "" outside the box. */
 function ipCellAt(key: str, i: num, j: num, t: num, cols: num, rows: num): str {
-    if (t == 0) {
+    if (t < 0) {
         return "air";
     }
     if (i < 1 || i > cols || j < 1 || j > rows || t > global "ip.depth") {
@@ -274,7 +274,7 @@ function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num) {
 function ipDropViews(name: str) {
     for (line side of ["+", "-"]) {
         line key: str = "%var(name)%var(side)";
-        repeat (line t to global "ip.depth") {
+        for (line t of range(0, global "ip.depth")) {
             call ipShowParts(key, t, [], loc(0, 0, 0), 1, 1);
             var.purgeMatching("ip.ents %var(key) %var(t)", "ip.cells %var(key) %var(t)", matchRequirement="Entire name");
         }

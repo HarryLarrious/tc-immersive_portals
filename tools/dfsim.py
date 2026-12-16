@@ -147,6 +147,8 @@ class Sim:
         s.vars, s.funcs, s.procs, s.events = {}, {}, {}, {}
         s.threads, s.tick, s.world, s.players, s.msgs = [], 0, {}, [], []
         s.states, s.ops, s.sent = {}, 0, 0
+        # text displays: uuid -> {"at": Loc, "text": str, "tags": {}, ...}
+        s.ents, s.sel, s.last, s.nextId = {}, [], None, 0
         for l in out.stdout.split():
             bl = json.loads(gzip.decompress(base64.b64decode(l)))["blocks"]
             head = bl[0]
@@ -177,6 +179,8 @@ class Sim:
             q = d["loc"]
             return lambda f: Loc(q["x"], q["y"], q["z"], q["pitch"], q["yaw"])
         if k == "g_val":
+            if d["type"] == "UUID" and d.get("target") == "LastEntity":
+                return lambda f: s.last
             return lambda f: s.value(f, d["type"])
         if k == "item":
             return lambda f, m=d["item"]: m
@@ -435,6 +439,12 @@ class Sim:
             r = v[1].join(v[0]) if len(v) > 1 else "".join(v[0])
         elif op == "TrimString":
             r = v[0][int(v[1]) - 1:int(v[2]) if len(v) > 2 else None]
+        elif op == "Exponent":
+            r = r3(num(v[0]) ** num(v[1]))
+        elif op in ("ParseMiniMessage", "ParseMiniMessageExpr"):
+            r = v[0]   # kept as MiniMessage; the test reads it
+        elif op == "String":
+            r = "".join(text(x) for x in v)
         elif op == "ParseNumber":
             r = r3(float(v[0]))
         elif op == "SetItemType":
@@ -461,6 +471,35 @@ class Sim:
         v = [x(f) for x in n.args]
         p = f.player
         if op == "ResourcePack":
+            return
+        if op == "SpawnTextDisplay":
+            s.nextId += 1
+            s.last = "ent-%d" % s.nextId
+            s.ents[s.last] = {"at": v[0], "text": v[1], "tags": {}}
+            return
+        if op == "EntityName":
+            s.sel = [e for e in v if e in s.ents]
+            return
+        if op == "Reset":
+            s.sel = []
+            return
+        if op == "EntitiesCond":
+            assert n.sub.strip() == "HasCustomTag", n.sub
+            s.sel = [k for k, e in s.ents.items() if v[0] in e["tags"]]
+            return
+        if n.op[0] == "entity_action":
+            for k in s.sel:
+                e = s.ents[k]
+                if op == "Remove":
+                    del s.ents[k]
+                elif op == "SetCustomTag":
+                    e["tags"][v[0]] = v[1]
+                elif op == "TDisplayText":
+                    e["text"] = v[0]
+                else:
+                    e[op] = (v, dict(n.tags))
+            if op == "Remove":
+                s.sel = []
             return
         if op == "SendMessage":
             s.msgs.append(v[0])

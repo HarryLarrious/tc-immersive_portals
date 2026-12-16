@@ -66,19 +66,12 @@ function ipLoadAll {
             call ipQueuePortal(name);
         }
     }
-    global "ip.stamp" += 1;
 }
 
-/** Forgets a portal's views, so that they are built again if it is relinked. */
+/** Forgets a portal's views and removes their displays. */
 function ipForget(name: str) {
     var.purgeMatching("ip.ready %var(name)", matchRequirement="Entire name");
-    for (line side of ["+", "-"]) {
-        line key: str = "%var(name)%var(side)";
-        var.purgeMatching("ip.layerVer %var(key)", "ip.ver %var(key)", matchRequirement="Entire name");
-        repeat (line t to global "ip.depth") {
-            var.purgeMatching("ip.cells %var(key) %var(t)", "ip.runU %var(key) %var(t)", "ip.runV %var(key) %var(t)", matchRequirement="Entire name");
-        }
-    }
+    call ipDropViews(name);
 }
 
 /** Unlinks a portal and the one it leads to. */

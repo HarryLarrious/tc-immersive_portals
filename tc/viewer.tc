@@ -1,66 +1,32 @@
-// viewer.tc: one loop per player, which draws the portals near them and moves
-// them through. It does nothing while the player stands still.
+// viewer.tc: one loop per player, which moves them through portals. Drawing the
+// views needs nothing per player: the shader does it (views.tc).
 
 playerevent join {
-    global "ip.on %uuid" = [];
-    global "ip.due %uuid" = [];
     global "ip.gen %uuid" = game.ticksSinceStartup + 1;
     start ipViewer;
     call ipSendPack();
 }
 
 playerevent leave {
-    for (line k of global "ip.on %uuid") {
-        line key: str = line k as str;
-        var.purgeMatching("ip.rects %uuid %var(key)", "ip.geo %uuid %var(key)", "ip.seen %uuid %var(key)", matchRequirement="Entire name");
-    }
-    var.purgeMatching("ip.gen %uuid", "ip.on %uuid", "ip.due %uuid", matchRequirement="Entire name");
-}
-
-// Clicking a client-side block makes the client show the real one, so draw it again.
-playerevent leftClick {
-    call ipRedrawSoon();
-}
-
-playerevent rightClick {
-    call ipRedrawSoon();
+    var.purgeMatching("ip.gen %uuid", matchRequirement="Entire name");
 }
 
 playerevent placeBlock {
     call ipBlockChanged(event.blockLocation);
-    call ipRedrawSoon();
 }
 
 playerevent breakBlock {
     call ipBlockChanged(event.blockLocation);
-    call ipRedrawSoon();
 }
 
-/** Redraws the player's portals in a few ticks, if any are drawn. */
-function ipRedrawSoon {
-    line shown: list = global "ip.on %uuid";
-    line due: list = global "ip.due %uuid";
-    if (shown.len() > 0 && due.len() == 0) {
-        global "ip.due %uuid" = [game.ticksSinceStartup + 3];
-    }
-}
-
-/** Lists the portals in range of a point, and hides the faces of all others. */
+/** Lists the portals within 24 blocks of a point. */
 function ipNearby(x: num, y: num, z: num): list {
     line out: list = [];
-    line range: num = global "ip.range";
     for (line n of global "ip.live") {
         line name: str = line n as str;
         line p: dict = global "ip.p %var(name)";
-        if (num.abs(x - (p["cx"] as num)) < range && num.abs(z - (p["cz"] as num)) < range && num.abs(y - (p["by"] as num)) < range) {
+        if (num.abs(x - (p["cx"] as num)) < 24 && num.abs(z - (p["cz"] as num)) < 24 && num.abs(y - (p["by"] as num)) < 24) {
             out.append(name);
-        }
-    }
-    line drawn: list = global "ip.on %uuid";
-    for (line k of drawn) {
-        line key: str = line k as str;
-        if (!out.contains(key.trim(1, key.len() - 1))) {
-            call ipHide(key);
         }
     }
     return out;
@@ -97,8 +63,6 @@ process ipViewer {
     line pz: num = start0.z;
     line near: list = [];
     line sinceNear: num = 99;
-    line stamp: num = -1;
-    line moved: num = 1;
     repeat {
         wait;
         if (!var.exists(global "ip.gen %uuid")) {
@@ -117,51 +81,23 @@ process ipViewer {
         px = x;
         py = y;
         pz = z;
-
-        line force: num = 0;
-        line due: list = global "ip.due %uuid";
-        if (due.len() > 0) {
-            if (game.ticksSinceStartup >= due[1] as num) {
-                global "ip.due %uuid".remove(1);
-                force = 1;
-            }
-        }
-        line moving: num = 0;
-        if (dx != 0 || dy != 0 || dz != 0) {
-            moving = 1;
-        }
-        // One more pass after stopping drops the blocks that were drawn ahead.
-        if (moving == 0 && moved == 0 && force == 0 && stamp == global "ip.stamp") {
-            continue;
-        }
-        moved = moving;
-
-        if (num.abs(dx) + num.abs(dy) + num.abs(dz) > 10) {
-            // Moved by something else: not a step, and the chunks may still be loading.
-            dx = 0;
-            dy = 0;
-            dz = 0;
-            sinceNear = 99;
-            line now: num = game.ticksSinceStartup;
-            global "ip.due %uuid" = [now + 4, now + 12, now + 30];
-        }
         sinceNear += 1;
-        if (sinceNear > 10 || stamp != global "ip.stamp") {
+        if (sinceNear > 10) {
             near = ipNearby(x, y, z);
             sinceNear = 0;
         }
-        stamp = global "ip.stamp";
-        // What is sent now is seen a round trip after the position it was made for.
-        line lead: num = global "ip.lead" + num.min(default.ping / 50, 6);
-
+        if (dx == 0 && dy == 0 && dz == 0) {
+            continue;
+        }
+        if (num.abs(dx) + num.abs(dy) + num.abs(dz) > 10) {
+            continue;   // moved by something else, not a step
+        }
         line hop: str = "";
-        if (moving == 1) {
-            for (line n of near) {
-                line name: str = line n as str;
-                if (ipCrossed(name, x, y, z, dx, dy, dz) == 1) {
-                    hop = name;
-                    break;
-                }
+        for (line n of near) {
+            line name: str = line n as str;
+            if (ipCrossed(name, x, y, z, dx, dy, dz) == 1) {
+                hop = name;
+                break;
             }
         }
         if (hop != "") {
@@ -206,9 +142,6 @@ process ipViewer {
                 nx = tx;
                 nz = tz;
             }
-            line jump: num = num.abs(nx - x) + num.abs(rise) + num.abs(nz - z);
-            // Draw the way back before the teleport, so it is there on arrival.
-            call ipView(name, nx, ny, nz, dx, dy, dz, lead, 0);
             if (turn == 0) {
                 default.teleport(loc(nx, feet, nz), keepRot="True", keepVel="True");
             } else {
@@ -216,22 +149,11 @@ process ipViewer {
                 default.teleport(loc(nx, feet, nz, eye.pitch, eye.yaw + turn * 90), keepRot="False", keepVel="True");
                 default.setVelocity(vec(dx, vy, dz));
             }
-            x = nx;
-            y = ny;
-            z = nz;
-            px = x;
-            py = y;
-            pz = z;
-            if (jump > global "ip.farHop") {
-                line now: num = game.ticksSinceStartup;
-                global "ip.due %uuid" = [now + 4, now + 12, now + 30];
-            }
-            near = ipNearby(x, y, z);
+            px = nx;
+            py = ny;
+            pz = nz;
+            near = ipNearby(nx, ny, nz);
             sinceNear = 0;
-        }
-
-        for (line n of near) {
-            call ipView(line n as str, x, y, z, dx, dy, dz, lead, force);
         }
     }
 }

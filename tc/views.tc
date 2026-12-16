@@ -1,0 +1,291 @@
+// views.tc: turns the layers of a view into text displays for the GPU.
+//
+// Every visible block face becomes one glyph of the font portals:faces, on its
+// own line, coloured with where the face is and which way it points. The
+// resource pack's core/text shader (shaders/text.vsh) reads that back, moves the
+// face behind the portal and draws it only through the opening. The text is
+// sent once, and again only when a block in the view changes. Every player sees
+// the same displays; the shader works out each player's view.
+
+declare global "ip.blocks": dict;    // block table key -> entry (blocks.tc)
+declare global "ip.entry": dict;     // "material;state" -> entry, "" if not shown
+declare global "ip.hex": list;       // "00" .. "ff"
+declare global "ip.ents %var(key) %var(t)": list;   // displays showing layer t of a view
+
+/** Loads the block table and the hex digits. */
+function ipLoadBlocks {
+    line digits: list = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    line hex: list = [];
+    for (line a of digits) {
+        for (line b of digits) {
+            hex.append("%var(a)%var(b)");
+        }
+    }
+    global "ip.hex" = hex;
+    line table: dict = {};
+    for (line chunk of ipBlockChunks()) {
+        for (line e of (line chunk as str).split(";")) {
+            line parts: list = (line e as str).split("|");
+            if (parts.len() == 2) {
+                table[parts[1] as str] = parts[2];
+            }
+        }
+        wait;
+    }
+    global "ip.blocks" = table;
+    global "ip.entry" = {};
+}
+
+/** The block table entry for "material;state", or "" for blocks the views leave out. */
+function ipEntry(cell: str): str {
+    line memo: dict = global "ip.entry";
+    if (memo.hasKey(cell)) {
+        return memo[cell] as str;
+    }
+    line at: num = cell.find(";");
+    line mat: str = cell.trim(1, at - 1);
+    line state: str = "," + cell.trim(at + 1) + ",";
+    line key: str = mat;
+    for (line p of ["axis", "facing", "half", "type", "layers"]) {
+        line prop: str = ",%var(p)=";
+        line from: num = state.find(prop);
+        if (from > 0) {
+            line rest: str = state.trim(from + prop.len());
+            key += prop + rest.trim(1, rest.find(",") - 1);
+        }
+    }
+    line table: dict = global "ip.blocks";
+    line out: str = "";
+    if (table.hasKey(key)) {
+        out = table[key] as str;
+    } else if (table.hasKey(mat)) {
+        out = table[mat] as str;
+    }
+    if (memo.len() > 3000) {
+        memo = {};
+    }
+    memo[cell] = out;
+    global "ip.entry" = memo;
+    return out;
+}
+
+/** One glyph line: the face's block from the anchor, its shape, tint and face. */
+function ipGlyph(glyph: str, dx: num, dy: num, dz: num, shape: num, tint: num, face: num): str {
+    line hex: list = global "ip.hex";
+    line r: num = dx + 32 + 64 * (shape % 2) + 128 * tint;
+    line g: num = dz + 32 + 64 * num.floor(shape / 2) + 128 * (face % 2);
+    line b: num = dy + 32 + 64 * num.floor(face / 2);
+    line colour: str = (hex[r + 1] as str) + (hex[g + 1] as str) + (hex[b + 1] as str);
+    return "<br><c:#%var(colour)>%var(glyph)</c>";
+}
+
+/** The cell at (i, j) of layer t of a view: "air" past the opening, "" outside the box. */
+function ipCellAt(key: str, i: num, j: num, t: num, cols: num, rows: num): str {
+    if (t == 0) {
+        return "air";
+    }
+    if (i < 1 || i > cols || j < 1 || j > rows || t > global "ip.depth") {
+        return "";
+    }
+    if (!var.exists(global "ip.cells %var(key) %var(t)")) {
+        return "";
+    }
+    return global "ip.cells %var(key) %var(t)"[(j - 1) * cols + i] as str;
+}
+
+/** Writes layer t of a view into its text displays. */
+function ipWriteLayer(key: str, t: num) {
+    line name: str = key.trim(1, key.len() - 1);
+    line sign: num = 1;
+    if (key.trim(key.len()) == "-") {
+        sign = -1;
+    }
+    line p: dict = global "ip.p %var(name)";
+    line w: num = p["w"] as num;
+    line h: num = p["h"] as num;
+    line rx: num = p["rx"] as num;
+    line rz: num = p["rz"] as num;
+    line fx: num = p["fx"] as num;
+    line fz: num = p["fz"] as num;
+    line cx: num = p["cx"] as num;
+    line cz: num = p["cz"] as num;
+    line by: num = p["by"] as num;
+    line depth: num = global "ip.depth";
+    line cols: num = w + global "ip.side" * 2;
+    line rows: num = h + global "ip.up" + global "ip.down";
+
+    // The anchor: the lowest block of the opening with the lowest x or z.
+    line axisX: num = 0;
+    line ax: num = cx - w / 2;
+    line az: num = num.floor(cz);
+    if (fx != 0) {
+        axisX = 1;
+        ax = num.floor(cx);
+        az = cz - w / 2;
+    }
+    // Lowest corner of cell (0, 0) of this layer, from the anchor.
+    line r0: num = 0 - 0.5 - global "ip.side" - w / 2;
+    line bx: num = cx + rx * r0 + fx * sign * t - 0.5 - ax;
+    line bz: num = cz + rz * r0 + fz * sign * t - 0.5 - az;
+    line by0: num = 0 - global "ip.down" - 1;
+
+    // Each world direction (down, up, north, south, west, east) as steps in i, j, t.
+    line vx: list = [0, 0, 0, 0, -1, 1];
+    line vz: list = [0, 0, -1, 1, 0, 0];
+    line di: list = [];
+    line dt: list = [];
+    repeat (line d to 6) {
+        di.append((vx[d] as num) * rx + (vz[d] as num) * rz);
+        dt.append(((vx[d] as num) * fx + (vz[d] as num) * fz) * sign);
+    }
+    line dj: list = [-1, 1, 0, 0, 0, 0];
+
+    line glyphs: list = [];
+    line cells: list = global "ip.cells %var(key) %var(t)";
+    repeat (line j to rows) {
+        repeat (line i to cols) {
+            line cell: str = cells[(j - 1) * cols + i] as str;
+            if (cell != "air") {
+                line e: str = ipEntry(cell);
+                if (e != "") {
+                    line dx: num = bx + rx * i;
+                    line dz: num = bz + rz * i;
+                    line dy: num = by0 + j;
+                    line shape: num = num.parse(e.trim(9, 9));
+                    line mask: num = global "ip.hex".find(e.trim(7, 8)) - 1;
+                    line mat: str = cell.trim(1, cell.find(";") - 1);
+                    if (num.max(num.abs(dx + 0.5), num.abs(dy + 0.5), num.abs(dz + 0.5)) > 31) {
+                        // outside what a glyph colour can hold
+                    } else if (shape == 4) {
+                        line tint: num = mask % 2;
+                        repeat (line k to 4) {
+                            glyphs.append(ipGlyph(e.trim(1, 1), dx, dy, dz, k - 1, tint, 6));
+                        }
+                    } else {
+                        repeat (line d to 6) {
+                            line nb: str = ipCellAt(key, i + (di[d] as num), j + (dj[d] as num), t + (dt[d] as num), cols, rows);
+                            line show: num = 1;
+                            if (nb == "") {
+                                show = 0;
+                            } else if (nb != "air") {
+                                line ne: str = ipEntry(nb);
+                                if (ne != "") {
+                                    // a full opaque block hides it, and so does more of the same
+                                    if (ne.trim(10, 10) == "1" || nb.trim(1, nb.find(";") - 1) == mat) {
+                                        show = 0;
+                                    }
+                                }
+                                // the top of a lower half (and the bottom of an upper one) stays open
+                                if ((d == 2 && (shape == 1 || shape == 3)) || (d == 1 && shape == 2)) {
+                                    show = 1;
+                                }
+                            }
+                            if (show == 1) {
+                                line tint: num = num.floor(mask / (2 ** (d - 1))) % 2;
+                                line s: num = shape;
+                                if (shape == 5) {
+                                    s = 3;   // water: "low" with the tint bit
+                                    tint = 1;
+                                }
+                                glyphs.append(ipGlyph(e.trim(d, d), dx, dy, dz, s, tint, d - 1));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        call ipRowDone();
+    }
+    if (t == depth) {
+        // The backdrop: sky behind everything, past the last layer.
+        line far: num = depth + 1;
+        if (sign * (fx + fz) < 0) {
+            far = 0 - depth;
+        }
+        line across: num = num.floor(w / 2);
+        if (axisX == 1) {
+            glyphs.append(ipGlyph("", far, num.floor(h / 2), across, 0, 0, 7));
+        } else {
+            glyphs.append(ipGlyph("", across, num.floor(h / 2), far, 0, 0, 7));
+        }
+    }
+
+    // Split into displays, and send.
+    line parts: list = [];
+    line part: str = "";
+    line count: num = 0;
+    for (line g of glyphs) {
+        part += line g as str;
+        count += 1;
+        if (count == 300) {
+            parts.append(part);
+            part = "";
+            count = 0;
+        }
+    }
+    if (count > 0) {
+        parts.append(part);
+    }
+    // Inside the anchor block: x and z hold the opening's size and axis (text.vsh).
+    line at: loc = loc(ax + 0.2 + 0.01 * (w - 1), by + 0.05, az + 0.2 + 0.01 * (h - 1) + 0.3 * axisX);
+    call ipShowParts(key, t, parts, at, w, h);
+}
+
+/** Puts each part's text on a display at `at`, spawning and removing displays as needed. */
+function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num) {
+    line ents: list = [];
+    if (var.exists(global "ip.ents %var(key) %var(t)")) {
+        ents = global "ip.ents %var(key) %var(t)";
+    }
+    repeat (line k to parts.len()) {
+        line body: str = parts[k] as str;
+        line text: txt = s"<font:portals:faces>%var(body)".parseExpression(allowed="Full");
+        if (k <= ents.len()) {
+            select entitiesByName(ents[k] as str);
+            selectedEntity.setTextDisplayText(text);
+            select reset;
+        } else {
+            game.spawnTextDisplay(at, text);
+            line id: str = lastEntity.uuid;
+            select entitiesByName(id);
+            selectedEntity.setTag("ip.view", key);
+            selectedEntity.setDisplayBillboard(type="Fixed");
+            selectedEntity.setDisplayScale(0.002, 0.002, 0.002);
+            selectedEntity.setTextDisplayTextAlignment(align="Left");
+            selectedEntity.setTextDisplayBackground("#000000", 0);
+            selectedEntity.setTextDisplayTextShadow(textShadow="Disable");
+            selectedEntity.setTextDisplayTextOpacity(70);
+            selectedEntity.setTextDisplayLineWidth(1000);
+            // a box over the opening: drawn whenever the opening is in view
+            selectedEntity.setDisplayCullingSize(2 * w + 2, h + 1);
+            selectedEntity.setDisplayViewRange(96);
+            select reset;
+            ents.append(id);
+        }
+    }
+    while (ents.len() > parts.len()) {
+        select entitiesByName(ents[ents.len()] as str);
+        selectedEntity.remove();
+        select reset;
+        ents.remove(ents.len());
+    }
+    global "ip.ents %var(key) %var(t)" = ents;
+}
+
+/** Removes every display of a portal's two views. */
+function ipDropViews(name: str) {
+    for (line side of ["+", "-"]) {
+        line key: str = "%var(name)%var(side)";
+        repeat (line t to global "ip.depth") {
+            call ipShowParts(key, t, [], loc(0, 0, 0), 1, 1);
+            var.purgeMatching("ip.ents %var(key) %var(t)", "ip.cells %var(key) %var(t)", matchRequirement="Entire name");
+        }
+    }
+}
+
+/** Removes displays left over from before the plot restarted. */
+function ipDropAllViews {
+    select entitiesByCondition(entity.hasTag("ip.view"));
+    selectedEntity.remove();
+    select reset;
+}

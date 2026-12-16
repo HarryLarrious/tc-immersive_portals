@@ -1,17 +1,21 @@
-// snapshot.tc: reads the world behind each portal once, so that drawing never has to.
+// snapshot.tc: reads the world behind each portal, and keeps a queue of work.
 //
-// A layer is a list of cells, left to right and then bottom to top, as seen in
-// portal space. runU and runV hold how many equal cells follow each one, which
-// lets the renderer fill a whole run of blocks with a single display block action.
+// A view (key = portal name + "+" or "-") is what is seen through one side of a
+// portal: the world behind its partner, turned and mirrored into this portal's
+// place. Each of its layers is a list of cells, left to right and then bottom to
+// top, as seen in portal space: "material;state" or "air".
+//
+// Jobs, one string each:
+//   "c|<name>|<side>|<t>"  read layer t on one side of a portal and of its partner
+//   "x|<key>|<t>"          turn layer t of a view into text (views.tc)
+//   "r|<name>"             marks a pair of portals as ready to walk through
 
 declare global "ip.turned": dict;    // "<quarter turns> <state>" -> turned state
 
-/** Adds a layer to the build queue, once. `urgent` puts it first. */
-function ipQueueLayer(name: str, side: str, t: num, urgent: num) {
-    line job: str = "%var(name)|%var(side)|%var(t)";
+/** Adds a job to the queue, once. `urgent` puts it first. */
+function ipQueue(job: str, urgent: num) {
     line jobs: list = global "ip.jobs";
     if (urgent == 1 && jobs.len() > 0) {
-        // the same job may also wait further back, from before the change
         if (jobs[1] as str != job) {
             global "ip.jobs".insert(1, job);
         }
@@ -23,10 +27,10 @@ function ipQueueLayer(name: str, side: str, t: num, urgent: num) {
 /** Queues every layer of a portal and its partner, nearest first. Call it for one of the two. */
 function ipQueuePortal(name: str) {
     repeat (line t to global "ip.depth") {
-        call ipQueueLayer(name, "+", t, 0);
-        call ipQueueLayer(name, "-", t, 0);
+        call ipQueue("c|%var(name)|+|%var(t)", 0);
+        call ipQueue("c|%var(name)|-|%var(t)", 0);
     }
-    call ipQueueLayer(name, "ready", 0, 0);
+    call ipQueue("r|%var(name)", 0);
 }
 
 /** Queues the layers that show the block at `at`. Call it after changing a block from code. */
@@ -49,7 +53,7 @@ function ipBlockChanged(at: loc) {
                 if (f < 0) {
                     side = "-";
                 }
-                call ipQueueLayer(name, side, t, 1);
+                call ipQueue("c|%var(name)|%var(side)|%var(t)", 1);
             }
         }
     }
@@ -78,19 +82,6 @@ function ipTurnState(state: str, turns: num): str {
     if (turns % 2 == 1) {
         out = out.replace("axis=x", "axis=~").replace("axis=z", "axis=x").replace("axis=~", "axis=z");
     }
-    if (state.contains("rotation=")) {
-        // signs, banners and heads: sixteenths of a turn
-        line parts: list = out.split(",");
-        repeat (line i to parts.len()) {
-            line part: str = parts[i] as str;
-            if (part.contains("rotation=")) {
-                line old: num = num.parse(part.replace("rotation=", ""));
-                line now: num = (old + turns * 4) % 16;
-                parts[i] = "rotation=%var(now)";
-            }
-        }
-        out = parts.join(",");
-    }
     known[memo] = out;
     if (known.len() > 2000) {
         known = {};
@@ -111,8 +102,8 @@ function ipRowDone {
     }
 }
 
-/** Reads one real layer as "material" or "material;state". */
-function ipReadLayer(name: str, sign: num, t: num, turned: num): list {
+/** Reads one real layer as "material;state" or "air". */
+function ipReadLayer(name: str, sign: num, t: num): list {
     line p: dict = global "ip.p %var(name)";
     line w: num = p["w"] as num;
     line cols: num = w + global "ip.side" * 2;
@@ -131,18 +122,12 @@ function ipReadLayer(name: str, sign: num, t: num, turned: num): list {
             if (mat.contains("air") && (mat == "air" || mat == "cave_air" || mat == "void_air")) {
                 out.append("air");
             } else {
-                // Hidden defaults would lose "facing=north", which matters once turned.
-                line state: str = "";
-                if (turned == 0) {
-                    state = game.getAllBlockData(at, hideDefault="True");
-                } else {
-                    state = game.getAllBlockData(at, hideDefault="False");
+                // Defaults kept: the block table needs "axis=y" and the like.
+                line state: str = game.getAllBlockData(at, hideDefault="False");
+                if (state == "0") {
+                    state = "";
                 }
-                if (state == "" || state == "0") {
-                    out.append(mat);
-                } else {
-                    out.append("%var(mat);%var(state)");
-                }
+                out.append("%var(mat);%var(state)");
             }
         }
         call ipRowDone();
@@ -150,83 +135,38 @@ function ipReadLayer(name: str, sign: num, t: num, turned: num): list {
     return out;
 }
 
-/** Builds what `key` shows in layer t from its own real layer and its partner's. */
-function ipComposeLayer(key: str, t: num, here: list, there: list, cols: num, spin: num) {
-    line total: num = here.len();
+/** Stores layer t of a view: the partner's layer, mirrored and turned into this portal. */
+function ipComposeLayer(key: str, t: num, there: list, cols: num, spin: num) {
+    line total: num = there.len();
     line rows: num = total / cols;
     line cells: list = [];
     repeat (line j to rows) {
         line row: num = (j - 1) * cols;
-        line backdrop: str = ipBackdropAt(j, rows);
         repeat (line i to cols) {
             line cell: str = there[row + cols + 1 - i] as str;
-            line at: num = cell.find(";");
-            line mat: str = cell;
-            if (at > 0) {
-                mat = cell.trim(1, at - 1);
-                if (spin != 0) {
-                    line state: str = ipTurnState(cell.trim(at + 1), spin);
-                    cell = "%var(mat);%var(state)";
-                }
-            }
-            // Close off the outside of the box, or the real world shows past it.
-            if (i == 1 || i == cols || j == 1 || j == rows || t == global "ip.depth") {
-                if (mat == "air" || !item(mat).isSolid() || mat.contains("glass", "leaves", "ice", "fence", "wall", "stairs", "slab", "door", "bars", "chain", "lantern")) {
-                    cell = backdrop;
-                }
-            }
-            if (cell == here[row + i] as str) {
-                cell = "";
+            if (spin != 0 && cell != "air") {
+                line at: num = cell.find(";");
+                cell = cell.trim(1, at) + ipTurnState(cell.trim(at + 1), spin);
             }
             cells.append(cell);
         }
-        call ipRowDone();
     }
-    line runU: list = cells;
-    line runV: list = cells;
-    repeat (line n to total) {
-        line at: num = total + 1 - n;
-        line cell: str = cells[at] as str;
-        line u: num = 1;
-        line v: num = 1;
-        if (at % cols != 0) {
-            if (cells[at + 1] as str == cell) {
-                u = (runU[at + 1] as num) + 1;
-            }
-        }
-        if (at + cols <= total) {
-            if (cells[at + cols] as str == cell) {
-                v = (runV[at + cols] as num) + 1;
-            }
-        }
-        runU[at] = u;
-        runV[at] = v;
-        if (at % cols == 1) {
-            call ipRowDone();
-        }
-    }
+    call ipRowDone();
     global "ip.cells %var(key) %var(t)" = cells;
-    global "ip.runU %var(key) %var(t)" = runU;
-    global "ip.runV %var(key) %var(t)" = runV;
-    if (!var.exists(global "ip.layerVer %var(key)")) {
-        line vers: list = [];
-        repeat (global "ip.depth") {
-            vers.append(0);
+    // The faces of a layer depend on the layers on either side of it.
+    repeat (line d to 3) {
+        line u: num = t + d - 2;
+        if (u >= 1 && u <= global "ip.depth") {
+            call ipQueue("x|%var(key)|%var(u)", 0);
         }
-        global "ip.layerVer %var(key)" = vers;
-        global "ip.ver %var(key)" = 0;
     }
-    global "ip.ver %var(key)" += 1;
-    global "ip.layerVer %var(key)"[t] = global "ip.ver %var(key)";
-    global "ip.stamp" += 1;
 }
 
-/** Builds one layer on one side of a portal, for both portals that use it. */
+/** Reads layer t on one side of a portal, and the matching layer of its partner. */
 function ipBuildLayer(name: str, side: str, t: num) {
     line p: dict = global "ip.p %var(name)";
     line mate: str = p["mate"] as str;
     line q: dict = global "ip.p %var(mate)" as dict;
-    line spin: num = p["spin"] as num;
     line cols: num = (p["w"] as num) + global "ip.side" * 2;
     line sign: num = 1;
     line farSide: str = "-";
@@ -234,15 +174,16 @@ function ipBuildLayer(name: str, side: str, t: num) {
         sign = -1;
         farSide = "+";
     }
-    line here: list = ipReadLayer(name, sign, t, spin);
-    line there: list = ipReadLayer(mate, 0 - sign, t, spin);
-    call ipComposeLayer("%var(name)%var(side)", t, here, there, cols, spin);
-    call ipComposeLayer("%var(mate)%var(farSide)", t, there, here, cols, q["spin"] as num);
+    line here: list = ipReadLayer(name, sign, t);
+    line there: list = ipReadLayer(mate, 0 - sign, t);
+    call ipComposeLayer("%var(name)%var(side)", t, there, cols, p["spin"] as num);
+    call ipComposeLayer("%var(mate)%var(farSide)", t, here, cols, q["spin"] as num);
 }
 
-/** Works through the build queue for as long as the plot runs. */
+/** Works through the job queue for as long as the plot runs. */
 process ipBuilder {
     global "ip.turned" = {};
+    call ipLoadBlocks();
     repeat {
         line jobs: list = global "ip.jobs";
         if (jobs.len() == 0) {
@@ -250,18 +191,24 @@ process ipBuilder {
         } else {
             line job: list = (jobs[1] as str).split("|");
             global "ip.jobs".remove(1);
-            line name: str = job[1] as str;
-            line side: str = job[2] as str;
+            line kind: str = job[1] as str;
             line live: list = global "ip.live";
-            if (live.contains(name)) {
-                if (side == "ready") {
-                    line p: dict = global "ip.p %var(name)";
-                    line mate: str = p["mate"] as str;
-                    global "ip.ready %var(name)" = 1;
-                    global "ip.ready %var(mate)" = 1;
-                    global "ip.stamp" += 1;
-                } else {
-                    call ipBuildLayer(name, side, num.parse(job[3] as str));
+            if (kind == "x") {
+                line key: str = job[2] as str;
+                if (live.contains(key.trim(1, key.len() - 1))) {
+                    call ipWriteLayer(key, num.parse(job[3] as str));
+                }
+            } else {
+                line name: str = job[2] as str;
+                if (live.contains(name)) {
+                    if (kind == "r") {
+                        line p: dict = global "ip.p %var(name)";
+                        line mate: str = p["mate"] as str;
+                        global "ip.ready %var(name)" = 1;
+                        global "ip.ready %var(mate)" = 1;
+                    } else {
+                        call ipBuildLayer(name, job[3] as str, num.parse(job[4] as str));
+                    }
                 }
             }
         }

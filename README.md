@@ -103,6 +103,23 @@ The zip is hosted on the `pack-dist` branch, and players get it on join from the
 in `ipPackUrl()` (`tc/pack.tc`). After changing the pack, push the new zip there and
 update the URL.
 
+## Portals inside portal views
+
+A portal that stands in the world shown by a view shows its own view, up to 5
+deep (`tc/nesting.tc`). The plot does not read those blocks again: it copies
+the text of the inner portal's view onto more displays, placed where that
+portal appears inside the outer view, and the shader turns the faces to fit.
+The outer view leaves out the blocks straight behind the inner portal, so they
+do not cover what is seen through it.
+
+Each copy is clipped to its own opening and to the real opening you look
+through, but not to the openings between them. Limits:
+
+- An inner portal must be within 4 blocks of the size of the real one, and
+  line up with it to within 4 blocks across and up.
+- Copies further than 90 blocks from the real portal are left out.
+- At most 8 copies per view.
+
 ## Test
 
 Test in game: put distinctive blocks on both sides of both portals, then use

@@ -141,6 +141,11 @@ function ipWriteLayer(key: str, t: num) {
 
     line glyphs: list = [];
     line cells: list = global "ip.cells %var(key) %var(t)";
+    // blocks straight behind a portal seen in this view are left out (nesting.tc)
+    line tubes: list = [];
+    if (var.exists(global "ip.tubes %var(key)")) {
+        tubes = global "ip.tubes %var(key)";
+    }
     repeat (line j to rows) {
         repeat (line i to cols) {
             line cell: str = cells[(j - 1) * cols + i] as str;
@@ -155,6 +160,8 @@ function ipWriteLayer(key: str, t: num) {
                     line mat: str = cell.trim(1, cell.find(";") - 1);
                     if (num.max(num.abs(dx + 0.5), num.abs(dy + 0.5), num.abs(dz + 0.5)) > 31) {
                         // outside what a glyph colour can hold
+                    } else if (tubes.len() > 0 && ipInTube(tubes, dx, dy, dz) == 1) {
+                        // seen only through the other portal: its own view shows there
                     } else if (shape == 4) {
                         line tint: num = mask % 2;
                         repeat (line k to 4) {
@@ -225,12 +232,15 @@ function ipWriteLayer(key: str, t: num) {
         parts.append(part);
     }
     // Inside the anchor block: x and z hold the opening's size and axis (text.vsh).
-    line at: loc = loc(ax + 0.2 + 0.01 * (w - 1), by + 0.05, az + 0.2 + 0.01 * (h - 1) + 0.3 * axisX);
-    call ipShowParts(key, t, parts, at, w, h);
+    line at: loc = loc(ax + 0.001 + 0.002 * (w - 1), by + 0.01, az + 0.001 * (h + 31 * axisX));
+    global "ip.txt %var(key) %var(t)" = parts;
+    call ipShowParts(key, t, parts, at, w, h, 48, -1, 0);
+    call ipShowCopies(key, t);
 }
 
-/** Puts each part's text on a display at `at`, spawning and removing displays as needed. */
-function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num) {
+/** Puts each part's text on a display at `at`, spawning and removing displays as needed.
+ *  `opacity` and the brightness (`block`, `sky`; block -1 for none) carry data (text.vsh). */
+function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num, opacity: num, block: num, sky: num) {
     line ents: list = [];
     if (var.exists(global "ip.ents %var(key) %var(t)")) {
         ents = global "ip.ents %var(key) %var(t)";
@@ -247,12 +257,16 @@ function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num) {
             line id: str = lastEntity.uuid;
             select entitiesByName(id);
             selectedEntity.setTag("ip.view", key);
+            if (block >= 0) {
+                selectedEntity.setTag("ip.nest", 1);
+                selectedEntity.setDisplayBrightness(block, sky);
+            }
             selectedEntity.setDisplayBillboard(type="Fixed");
-            selectedEntity.setDisplayScale(0.002, 0.002, 0.002);
+            selectedEntity.setDisplayScale(0.001, 0.001, 0.001);
             selectedEntity.setTextDisplayTextAlignment(align="Left");
             selectedEntity.setTextDisplayBackground("#000000", 0);
             selectedEntity.setTextDisplayTextShadow(textShadow="Disable");
-            selectedEntity.setTextDisplayTextOpacity(70);
+            selectedEntity.setTextDisplayTextOpacity(opacity);
             selectedEntity.setTextDisplayLineWidth(1000);
             // a box over the opening: drawn whenever the opening is in view
             selectedEntity.setDisplayCullingSize(2 * w + 2, h + 1);
@@ -275,8 +289,8 @@ function ipDropViews(name: str) {
     for (line side of ["+", "-"]) {
         line key: str = "%var(name)%var(side)";
         for (line t of range(0, global "ip.depth")) {
-            call ipShowParts(key, t, [], loc(0, 0, 0), 1, 1);
-            var.purgeMatching("ip.ents %var(key) %var(t)", "ip.cells %var(key) %var(t)", matchRequirement="Entire name");
+            call ipShowParts(key, t, [], loc(0, 0, 0), 1, 1, 48, -1, 0);
+            var.purgeMatching("ip.ents %var(key) %var(t)", "ip.cells %var(key) %var(t)", "ip.txt %var(key) %var(t)", matchRequirement="Entire name");
         }
     }
 }

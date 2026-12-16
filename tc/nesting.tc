@@ -1,0 +1,283 @@
+// nesting.tc: portals seen inside a portal's view, up to 5 deep.
+//
+// A view shows the world behind the other portal. When another portal Q stands
+// in that world, the view must show Q's own view through Q's opening. The plot
+// does not build that again: it puts copies of the text of Q's view on more
+// displays, placed where Q's opening appears inside the first view, and the
+// shader turns the faces to match (text.vsh). The view itself leaves out the
+// blocks straight behind Q (a "tube" as deep as the view), so they do not
+// cover what is seen through Q.
+//
+// A chain is one such copy: the view it copies (target), how far down it is
+// (level 1..5), and where its displays go. Every chain starts at a view seen
+// through a real portal, the root.
+
+declare global "ip.kids %var(key)": list;     // keys of the views seen inside a view
+declare global "ip.tubes %var(key)": list;    // [normalX, plane, sign, side0, side1, y0, y1] each
+declare global "ip.txt %var(key) %var(t)": list;    // the text parts of layer t of a view
+declare global "ip.chains": list;             // chain ids
+declare global "ip.chain %var(id)": dict;     // {target, at, w, h, op, bl, sk}
+declare global "ip.byTarget %var(key)": list; // ids of the chains that copy a view
+
+/** v turned by r quarter turns about y: (x, z) -> (-z, x) each. */
+function ipTurn(v: vec, r: num): vec {
+    line q: num = r % 4;
+    if (q == 1) {
+        return vec(0 - v.z, v.y, v.x);
+    }
+    if (q == 2) {
+        return vec(0 - v.x, v.y, 0 - v.z);
+    }
+    if (q == 3) {
+        return vec(v.z, v.y, 0 - v.x);
+    }
+    return v;
+}
+
+/** The centre of the bottom of a portal's opening. */
+function ipCentre(p: dict): vec {
+    return vec(p["cx"] as num, p["by"] as num, p["cz"] as num);
+}
+
+/** The lowest block of a portal's opening with the lowest x or z, as in views.tc. */
+function ipAnchor(p: dict): vec {
+    line w: num = p["w"] as num;
+    if ((p["fx"] as num) != 0) {
+        return vec(num.floor(p["cx"] as num), p["by"] as num, (p["cz"] as num) - w / 2);
+    }
+    return vec((p["cx"] as num) - w / 2, p["by"] as num, num.floor(p["cz"] as num));
+}
+
+/** Where a block of the world behind the partner appears in a portal's views: o + turn(x, r). */
+function ipOffset(name: str): vec {
+    line p: dict = global "ip.p %var(name)";
+    line mate: str = p["mate"] as str;
+    line q: dict = global "ip.p %var(mate)" as dict;
+    return ipCentre(p) - ipTurn(ipCentre(q), p["spin"] as num);
+}
+
+/** Finds the portals seen inside every view, and the blocks each one hides. */
+function ipFindKids {
+    line live: list = global "ip.live";
+    line depth: num = global "ip.depth";
+    for (line n of live) {
+        line name: str = line n as str;
+        line p: dict = global "ip.p %var(name)";
+        line mate: str = p["mate"] as str;
+        line b: dict = global "ip.p %var(mate)" as dict;
+        line r: num = p["spin"] as num;
+        line o: vec = ipOffset(name);
+        line home: vec = ipAnchor(p);
+        line bc: vec = ipCentre(b);
+        for (line side of ["+", "-"]) {
+            line key: str = "%var(name)%var(side)";
+            line sign: num = 1;
+            if (side == "-") {
+                sign = -1;
+            }
+            line kids: list = [];
+            line tubes: list = [];
+            for (line m of live) {
+                line qn: str = line m as str;
+                line q: dict = global "ip.p %var(qn)" as dict;
+                line qc: vec = ipCentre(q);
+                line d: vec = qc - bc;
+                // in the box read behind the partner, on the far side of it
+                line f: num = (d.x * (b["fx"] as num) + d.z * (b["fz"] as num)) * (0 - sign);
+                line u: num = d.x * (b["rx"] as num) + d.z * (b["rz"] as num);
+                line v: num = d.y;
+                line facing: num = (0 - d.x) * (q["fx"] as num) + (0 - d.z) * (q["fz"] as num);
+                if (qn != mate && f >= 1 && f <= depth && num.abs(u) <= (b["w"] as num) / 2 + global "ip.side" && v >= 0 - global "ip.down" && v <= (b["h"] as num) + global "ip.up" - 1 && facing != 0) {
+                    // a view's sign is the side its blocks are on: away from the partner
+                    if (facing > 0) {
+                        kids.append("%var(qn)-");
+                    } else {
+                        kids.append("%var(qn)+");
+                    }
+                    // Q's opening, as it appears in this view, from this view's anchor
+                    line seen: vec = ipTurn(qc, r) + o;
+                    line normalX: num = 0;
+                    if (((q["fx"] as num) != 0) != (r % 2 == 1)) {
+                        normalX = 1;
+                    }
+                    line plane: num = seen.z - home.z - 0.5;
+                    line across: num = seen.x - home.x;
+                    line toward: num = (p["cz"] as num) - seen.z;
+                    if (normalX == 1) {
+                        plane = seen.x - home.x - 0.5;
+                        across = seen.z - home.z;
+                        toward = (p["cx"] as num) - seen.x;
+                    }
+                    if (toward != 0) {
+                        line s0: num = num.round(across - (q["w"] as num) / 2);
+                        line y0: num = seen.y - home.y;
+                        tubes.append([normalX, num.round(plane), toward / num.abs(toward), s0, s0 + (q["w"] as num) - 1, y0, y0 + (q["h"] as num) - 1]);
+                    }
+                }
+            }
+            line old: list = [];
+            if (var.exists(global "ip.tubes %var(key)")) {
+                old = global "ip.tubes %var(key)";
+            }
+            global "ip.kids %var(key)" = kids;
+            global "ip.tubes %var(key)" = tubes;
+            if (old != tubes) {
+                for (line t of range(0, depth)) {
+                    call ipQueue("x|%var(key)|%var(t)", 0);
+                }
+            }
+        }
+    }
+}
+
+/** True if a face's block, from a view's anchor, is hidden behind a portal seen in the view. */
+function ipInTube(tubes: list, dx: num, dy: num, dz: num): num {
+    for (line e of tubes) {
+        line tb: list = line e as list;
+        line dn: num = dz;
+        line ds: num = dx;
+        if ((tb[1] as num) == 1) {
+            dn = dx;
+            ds = dz;
+        }
+        if ((dn - (tb[2] as num)) * (tb[3] as num) <= -1 && ds >= (tb[4] as num) && ds <= (tb[5] as num) && dy >= (tb[6] as num) && dy <= (tb[7] as num)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Removes every chain's displays. */
+function ipDropChains {
+    select entitiesByCondition(entity.hasTag("ip.nest"));
+    selectedEntity.remove();
+    select reset;
+    if (var.exists(global "ip.chains")) {
+        for (line c of global "ip.chains") {
+            line id: num = line c as num;
+            line ck: str = "n%var(id)";
+            for (line t of range(0, global "ip.depth")) {
+                var.purgeMatching("ip.ents %var(ck) %var(t)", matchRequirement="Entire name");
+            }
+            line target: str = global "ip.chain %var(id)"["target"] as str;
+            var.purgeMatching("ip.chain %var(id)", "ip.byTarget %var(target)", matchRequirement="Entire name");
+        }
+    }
+    global "ip.chains" = [];
+}
+
+/** Works out every chain again and shows the layers already built. Call it after ipFindKids. */
+function ipBuildChains {
+    call ipDropChains();
+    line live: list = global "ip.live";
+    line next: num = 1;
+    for (line n of live) {
+        line name: str = line n as str;
+        line a: dict = global "ip.p %var(name)";
+        line home: vec = ipAnchor(a);
+        line outerX: num = 0;
+        line outerPlane: num = a["cz"] as num;
+        line outerSide: num = home.x;
+        if ((a["fx"] as num) != 0) {
+            outerX = 1;
+            outerPlane = a["cx"] as num;
+            outerSide = home.z;
+        }
+        for (line side of ["+", "-"]) {
+            line root: str = "%var(name)%var(side)";
+            // each entry: [r, offset, view whose kids come next, level]
+            line todo: list = [[a["spin"], ipOffset(name), root, 0]];
+            line made: num = 0;
+            while (todo.len() > 0 && made < 8) {
+                line e: list = todo[1] as list;
+                todo.remove(1);
+                line r: num = e[1] as num;
+                line o: vec = e[2] as vec;
+                line from: str = e[3] as str;
+                line level: num = (e[4] as num) + 1;
+                for (line k of global "ip.kids %var(from)" as list) {
+                    line target: str = line k as str;
+                    line qn: str = target.trim(1, target.len() - 1);
+                    line q: dict = global "ip.p %var(qn)" as dict;
+                    line w: num = q["w"] as num;
+                    line h: num = q["h"] as num;
+                    // Q's opening, turned into the root portal's place
+                    line along: vec = vec(1, 0, 0);
+                    line axis: num = 0;
+                    if ((q["fx"] as num) != 0) {
+                        along = vec(0, 0, 1);
+                        axis = 1;
+                    }
+                    line first: vec = ipAnchor(q) + vec(0.5, 0, 0.5);
+                    line end0: vec = ipTurn(first, r) + o;
+                    line end1: vec = ipTurn(first + along * (w - 1), r) + o;
+                    line at: vec = vec(num.round(num.min(end0.x, end1.x) - 0.5), num.round(end0.y), num.round(num.min(end0.z, end1.z) - 0.5));
+                    if (r % 2 == 1) {
+                        axis = 1 - axis;
+                    }
+                    line off: num = outerPlane - at.z - 0.5;
+                    line across: num = outerSide - at.x;
+                    if (outerX == 1) {
+                        off = outerPlane - at.x - 0.5;
+                        across = outerSide - at.z;
+                    }
+                    line up: num = home.y - at.y;
+                    line dw: num = (a["w"] as num) - w;
+                    line dh: num = (a["h"] as num) - h;
+                    line far: num = (at - home).len();
+                    if (made < 8 && far < 90 && num.abs(off) <= 127 && num.max(across, up, dw, dh) <= 3 && num.min(across, up, dw, dh) >= -4) {
+                        line code: num = r % 4 + 4 * outerX + 8 * (across + 4) + 64 * (up + 4) + 512 * (dw + 4) + 4096 * (dh + 4);
+                        line xa: num = code % 16;
+                        line za: num = num.floor(code / 16) % 16;
+                        line ya: num = num.floor(code / 256) % 8;
+                        line bright: num = off + 128;
+                        global "ip.chain %var(next)" = {
+                            target: target,
+                            at: loc(at.x + 0.001 + 0.002 * (w - 1 + 31 * xa), at.y + 0.01 + 0.1 * ya, at.z + 0.001 * (h + 31 * axis + 62 * za)),
+                            w: w, h: h,
+                            op: 50 + num.floor(code / 2048),
+                            bl: num.floor(bright / 16), sk: bright % 16
+                        };
+                        global "ip.chains".append(next);
+                        line copies: list = [];
+                        if (var.exists(global "ip.byTarget %var(target)")) {
+                            copies = global "ip.byTarget %var(target)" as list;
+                        }
+                        copies.append(next);
+                        global "ip.byTarget %var(target)" = copies;
+                        for (line t of range(0, global "ip.depth")) {
+                            call ipShowChain(next, t);
+                        }
+                        next += 1;
+                        made += 1;
+                        if (level < 5) {
+                            // what Q's view shows, turned the same way
+                            line deeper: vec = ipTurn(ipOffset(qn), r) + o;
+                            todo.append([(r + (q["spin"] as num)) % 4, deeper, target, level]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Puts layer t of a chain's view on the chain's displays. */
+function ipShowChain(id: num, t: num) {
+    line c: dict = global "ip.chain %var(id)";
+    line target: str = c["target"] as str;
+    line parts: list = [];
+    if (var.exists(global "ip.txt %var(target) %var(t)")) {
+        parts = global "ip.txt %var(target) %var(t)" as list;
+    }
+    call ipShowParts("n%var(id)", t, parts, c["at"] as loc, c["w"] as num, c["h"] as num, c["op"] as num, c["bl"] as num, c["sk"] as num);
+}
+
+/** Updates the chains that copy a view, after layer t of it changed. */
+function ipShowCopies(key: str, t: num) {
+    if (var.exists(global "ip.byTarget %var(key)")) {
+        for (line c of global "ip.byTarget %var(key)") {
+            call ipShowChain(line c as num, t);
+        }
+    }
+}

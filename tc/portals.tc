@@ -55,6 +55,8 @@ function ipLoadAll {
         }
     }
     global "ip.live" = live;
+    call ipFindKids();
+    call ipBuildChains();
     for (line n of live) {
         line name: str = line n as str;
         if (!var.exists(global "ip.ready %var(name)")) {

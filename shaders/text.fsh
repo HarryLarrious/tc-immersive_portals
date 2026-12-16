@@ -4,9 +4,11 @@
 // Vanilla 26.3 core/text.fsh, plus portal faces (see text.vsh).
 //
 // A portal face is drawn only where the line from the camera to it passes
-// through the opening. Its depth is pulled forward to just behind the opening
-// (less than half a block), keeping the order of faces among themselves, so it
-// draws over the real world behind the portal and under anything in front.
+// through its opening, and through the outer (real) opening the player looks
+// through: the same one, except for a portal seen inside another portal's view.
+// Its depth is pulled forward to just behind the outer opening (less than half
+// a block), keeping the order of faces among themselves, so it draws over the
+// real world behind the portal and under anything in front.
 
 #if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)
 #include <minecraft:fog.glsl>
@@ -29,6 +31,8 @@ layout(location = 5) flat in vec4 portalRect;
 layout(location = 6) flat in vec3 portalInfo;
 layout(location = 7) flat in vec4 portalRowZ;
 layout(location = 8) flat in vec4 portalRowW;
+layout(location = 9) flat in vec4 outerRect;
+layout(location = 10) flat in vec2 outerInfo;
 
 #ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
@@ -81,6 +85,19 @@ void main() {
         if (side < portalRect.x || side > portalRect.y || hit.y < portalRect.z || hit.y > portalRect.w) {
             discard;
         }
+        // The outer opening: the real one, in front of this one.
+        bool outerX = outerInfo.x > 0.5;
+        float outerPlane = outerInfo.y;
+        float on = outerX ? p.x : p.z;
+        if (on * outerPlane <= 0.0 || abs(on) < abs(outerPlane)) {
+            discard;
+        }
+        float outerT = outerPlane / on;
+        vec3 outerHit = p * outerT;
+        float outerSide = outerX ? outerHit.z : outerHit.x;
+        if (outerSide < outerRect.x || outerSide > outerRect.y || outerHit.y < outerRect.z || outerHit.y > outerRect.w) {
+            discard;
+        }
         vec3 dir = normalize(p);
         if (portalInfo.x > 1.5) {
             // Backdrop: sky above the horizon, the fog colour below it.
@@ -95,8 +112,8 @@ void main() {
             color = vec4(texColor.rgb * vertexColor.rgb, 1.0);
             color = calculateFinalColor(color);
         }
-        float beyond = length(p) * (1.0 - t);
-        vec3 shown = hit + dir * (0.45 * (1.0 - exp(-beyond / 6.0)));
+        float beyond = length(p) * (1.0 - outerT);
+        vec3 shown = outerHit + dir * (0.45 * (1.0 - exp(-beyond / 20.0)));
         float z = dot(portalRowZ, vec4(shown, 1.0)) / dot(portalRowW, vec4(shown, 1.0));
         #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
         depth = z;

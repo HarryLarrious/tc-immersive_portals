@@ -1,6 +1,6 @@
 // views.tc: turns the layers of a view into text displays for the GPU.
 //
-// Every visible block face becomes one glyph of the font portals:faces, on its
+// Every visible block face becomes one private-use glyph of the default font, on its
 // own line, coloured with where the face is and which way it points. The
 // resource pack's core/text shader (shaders/text.vsh) reads that back, moves the
 // face behind the portal and draws it only through the opening. The text is
@@ -30,7 +30,6 @@ function ipLoadBlocks {
                 table[parts[1] as str] = parts[2];
             }
         }
-        wait;
     }
     global "ip.blocks" = table;
     global "ip.entry" = {};
@@ -194,7 +193,6 @@ function ipWriteLayer(key: str, t: num) {
                 }
             }
         }
-        call ipRowDone();
     }
     if (t == depth) {
         // The backdrop: sky behind everything, past the last layer.
@@ -239,7 +237,7 @@ function ipShowParts(key: str, t: num, parts: list, at: loc, w: num, h: num) {
     }
     repeat (line k to parts.len()) {
         line body: str = parts[k] as str;
-        line text: txt = s"<font:portals:faces>%var(body)".parseExpression(allowed="Full");
+        line text: txt = s"%var(body)".parseExpression(allowed="Full");
         if (k <= ents.len()) {
             select entitiesByName(ents[k] as str);
             selectedEntity.setTextDisplayText(text);

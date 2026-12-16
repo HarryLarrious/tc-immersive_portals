@@ -5,12 +5,10 @@ declare global "ip.side": num;       // blocks shown past the left and right of 
 declare global "ip.up": num;         // blocks shown above the opening
 declare global "ip.down": num;       // blocks shown below the opening
 declare global "ip.maxLead": num;    // most ticks of ping a teleport makes up for
-declare global "ip.rows": num;       // rows read or written per tick
 
 declare saved "ip.portals": dict;    // name -> {x, y, z, dir, w, h, mate}
 declare global "ip.live": list;      // names of linked portals
 declare global "ip.jobs": list;      // work waiting for the builder (snapshot.tc)
-declare global "ip.rowCount": num;   // rows done since the builder last waited
 
 declare global "ip.p %var(name)": dict;         // a linked portal, ready for maths
 declare global "ip.ready %var(name)": num;      // 1 once both views are read
@@ -28,13 +26,11 @@ function ipConfig {
     global "ip.up" = 10;
     global "ip.down" = 6;
     global "ip.maxLead" = 4;
-    global "ip.rows" = 8;
 }
 
 gameevent startup {
     call ipConfig();
     global "ip.jobs" = [];
-    global "ip.rowCount" = 0;
     if (!var.exists(saved "ip.portals")) {
         saved "ip.portals" = {};
     }

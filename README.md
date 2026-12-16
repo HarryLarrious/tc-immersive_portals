@@ -47,8 +47,10 @@ blocks, call `ipBlockChanged(location)` for each one, or use `@portal refresh`.
 
 ## How it works
 
-The server sends the blocks to the GPU as text. A custom font has one glyph per
-block texture, which points at the vanilla texture file. The resource pack
+The server sends the blocks to the GPU as text. The pack adds one glyph per block
+texture to the default font, in the private-use characters from U+E001, each
+pointing at the vanilla texture file. (DiamondFire drops `<font>` tags, so a
+font of its own would never be used.) The resource pack
 replaces the `core/text` shader.
 
 1. **Snapshot** (`tc/snapshot.tc`): reads the blocks behind both portals once,
@@ -102,13 +104,7 @@ update the URL.
 
 ## Test
 
-```bash
-python3 tools/test_views.py
-```
-
-Runs the compiled code in a small DiamondFire simulator (`tools/dfsim.py`). It
-then plays the client's part: it lays out the text displays like Minecraft does,
-runs each glyph corner through a copy of the vertex shader in float32, and
-ray-traces the faces from eyes in front of the portal. Every ray must hit the
-same block face as a ray through a real portal. It cannot test the real GPU,
-other mods or real plot CPU.
+Test in game: put distinctive blocks on both sides of both portals, then use
+`@portal tp <name> <distance>` to stand in front of each side (a negative distance
+is the other side) and check that the opening shows the blocks beyond the other
+portal.

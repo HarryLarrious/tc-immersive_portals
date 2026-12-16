@@ -70,6 +70,7 @@ function ipHelp {
     default.sendMessage(s"<aqua>@portal link \\<a> \\<b></aqua> <gray>join two portals of the same size");
     default.sendMessage(s"<aqua>@portal unlink | flip | remove \\<name></aqua>");
     default.sendMessage(s"<aqua>@portal list | refresh</aqua> <gray>refresh reads the blocks again");
+    default.sendMessage(s"<aqua>@portal tp \\<name> \\<distance></aqua> <gray>stand in front of a portal");
 }
 
 playerevent command {
@@ -105,6 +106,30 @@ playerevent command {
         line left: num = global "ip.jobs".len();
         line cpu: num = game.cpuUsage;
         default.sendMessage(s"<gray>%var(left) layers left to read, plot CPU %var(cpu)%");
+        return;
+    }
+    if (verb == "tp") {
+        // @portal tp <name> <distance>: stands you in front of a portal, facing it (negative: the other side)
+        line nm: str = words[3] as str;
+        if (!(global "ip.live" as list).contains(nm)) {
+            default.sendMessage(s"<red>No portal called %var(nm).");
+            return;
+        }
+        line q: dict = global "ip.p %var(nm)" as dict;
+        line d: num = num.parse(words[4] as str);
+        line fx: num = q["fx"] as num;
+        line fz: num = q["fz"] as num;
+        line lx: num = 0 - fx * d;
+        line lz: num = 0 - fz * d;
+        line yaw: num = 90;
+        if (lz > 0.5) {
+            yaw = 0;
+        } else if (lz < -0.5) {
+            yaw = 180;
+        } else if (lx > 0.5) {
+            yaw = -90;
+        }
+        default.teleport(loc((q["cx"] as num) + fx * d, q["by"] as num, (q["cz"] as num) + fz * d, 0, yaw));
         return;
     }
     if (verb == "refresh") {

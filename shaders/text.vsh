@@ -59,6 +59,7 @@ layout(location = 5) flat out vec4 portalRect;   // opening: side min, side max,
 layout(location = 6) flat out vec3 portalInfo;   // kind (0 text, 1 face, 2 backdrop), axisX, plane
 layout(location = 7) flat out vec4 portalRowZ;   // rows 3 and 4 of ProjMat * ModelViewMat,
 layout(location = 8) flat out vec4 portalRowW;   // for the depth text.fsh writes
+vec2 portalUv;
 
 const vec4 HIDDEN = vec4(2.0, 2.0, 2.0, 1.0);
 const float GLYPH_UNIT = 0.025 * 0.002;   // one font pixel at scale 0.002, in blocks
@@ -83,6 +84,7 @@ void main() {
     portalInfo = vec3(0.0);
     portalRowZ = vec4(0.0);
     portalRowW = vec4(0.0);
+    portalUv = UV0;
     bool marked = Color.a > 0.45 && Color.a < 0.85;
     vec3 fogPos = Position;
 
@@ -97,11 +99,17 @@ void main() {
         float axisX = zCode > 29.5 ? 1.0 : 0.0;
         int h = int(round(zCode - 30.0 * axisX)) + 1;
 
-        // Corner of the glyph: left edge at -9 font pixels from the display, right
-        // at -4; top lines sit at 7 (mod 10) font pixels above it, bottom at 2.
-        float ox = (fr.x - (0.2 + 0.01 * float(w - 1))) / GLYPH_UNIT;
-        float cx = ox > -6.5 ? 1.0 : 0.0;
-        float cy = mod((fr.y - 0.05) / GLYPH_UNIT, 10.0) < 4.5 ? 1.0 : 0.0;
+        // Corner of the glyph, from its atlas coordinates: the font atlas is 256
+        // pixels wide and every glyph's UV is nudged 0.01 pixel inwards, so the
+        // left and top edges sit just past a whole pixel and the right and bottom
+        // just before one.
+        vec2 uvPixel = fract(UV0 * 256.0);
+        float cx = uvPixel.x > 0.5 ? 1.0 : 0.0;
+        float cy = uvPixel.y > 0.5 ? 1.0 : 0.0;
+        // Text runs along +x and down -y on every client tested, so the atlas corner
+        // is the corner in the world too.
+        vec2 uv = UV0;
+        portalUv = uv;
 
         ivec3 c = ivec3(round(Color.rgb * 255.0));
         vec3 cell = vec3((c.r & 63) - 32, (c.b & 63) - 32, (c.g & 63) - 32);
@@ -174,5 +182,5 @@ void main() {
 #else
     vertexColor = Color;
 #endif
-    texCoord0 = UV0;
+    texCoord0 = marked ? portalUv : UV0;
 }

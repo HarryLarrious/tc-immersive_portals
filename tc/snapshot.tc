@@ -90,18 +90,6 @@ function ipTurnState(state: str, turns: num): str {
     return out;
 }
 
-/** Waits a tick after every few rows, and longer while the plot is busy. */
-function ipRowDone {
-    global "ip.rowCount" += 1;
-    if (global "ip.rowCount" >= global "ip.rows") {
-        global "ip.rowCount" = 0;
-        wait;
-        while (game.cpuUsage > 60) {
-            wait;
-        }
-    }
-}
-
 /** Reads one real layer as "material;state" or "air". */
 function ipReadLayer(name: str, sign: num, t: num): list {
     line p: dict = global "ip.p %var(name)";
@@ -130,7 +118,6 @@ function ipReadLayer(name: str, sign: num, t: num): list {
                 out.append("%var(mat);%var(state)");
             }
         }
-        call ipRowDone();
     }
     return out;
 }
@@ -151,7 +138,6 @@ function ipComposeLayer(key: str, t: num, there: list, cols: num, spin: num) {
             cells.append(cell);
         }
     }
-    call ipRowDone();
     global "ip.cells %var(key) %var(t)" = cells;
     // The faces of a layer depend on the layers on either side of it.
     repeat (line d to 3) {

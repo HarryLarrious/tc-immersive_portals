@@ -2,7 +2,7 @@
 
 /** Where the pack zip is hosted (tools/build_pack.py names it by its hash). */
 function ipPackUrl(): str {
-    return "https://raw.githubusercontent.com/HarryLarrious/tc-immersive_portals/pack-dist/portals-pack-dbf50fa62c33.zip";
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-immersive_portals/pack-dist/portals-pack-af80cd1898bd.zip";
 }
 
 /** Sends the pack to the player. */
